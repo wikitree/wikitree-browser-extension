@@ -14,7 +14,8 @@ doesn't send the public view, the public is taken to see the name without middle
 
 The member's own living close family are hidden whole, whatever their privacy level, as if Unlisted: spouses,
 siblings and children always, and parents unless they are members themselves. The public can see a Private
-child's name, but nobody presenting their tree wants it on the screen, even when that child is a member.
+child's name, but nobody presenting their tree wants it on the screen, even when that child is a member. Birth parents
+count as parents: WikiTree puts them, and the children they had, in the nuclear family of someone adopted.
 */
 
 const UNLISTED = 10;
@@ -177,6 +178,13 @@ export function privateFactsFor(authed, anon, { hideWhole = false } = {}) {
     photo: photoPrivate ? photo : "",
     bioPrivate,
     publicName: hidden ? "Private" : publicName(shown),
+    // For telling them from someone else with the same name or the same date (see presentation_mode_matcher.js):
+    // their surnames as lowercase words ("Van der Byl" → ["van", "der", "byl"]), and the years they were born and
+    // died.
+    lastNames: unique(["LastNameAtBirth", "LastNameCurrent", "LastNameOther"].flatMap((f) => namesIn(authed, f)))
+      .map(nameWords)
+      .filter((words) => words.length),
+    years: ["BirthDate", "DeathDate"].map((field) => parseDate(authed[field])?.y).filter(Boolean),
   };
 }
 
@@ -217,9 +225,11 @@ export function privateFactsFromPeople(authedPeople, anonPeople, hideWholeIds = 
 }
 
 /**
- * The member's living close family to hide whole: spouses, siblings and children, and parents who aren't members.
- * @param {Object} people getPeople's `people` for the member with nuclear=1 (Id, Father, Mother, IsLiving,
- *   IsMember), with the member themself merged in (nuclear sometimes leaves them out)
+ * The member's living close family to hide whole: spouses, siblings and children, and parents (birth parents too)
+ * who aren't members.
+ * @param {Object} people getPeople's `people` for the member with nuclear=1 (Id, Father, Mother, BioFather,
+ *   BioMother, IsLiving, IsMember), with the member themself merged in from a call without nuclear=1 (nuclear
+ *   sometimes leaves them out, and sometimes blanks BioFather)
  * @param {number} userId The member's own Id
  * @returns {number[]}
  */
@@ -228,7 +238,10 @@ export function closeFamilyToHide(people, userId) {
   const all = Object.values(people || {}).filter((person) => Number(person?.Id) > 0);
   const self = all.find((person) => Number(person.Id) === me);
   if (!self) return [];
-  const parents = new Set([Number(self.Father), Number(self.Mother)].filter((id) => id > 0));
+  // Father and Mother may be adoptive parents; BioFather and BioMother are then the birth parents.
+  const parents = new Set(
+    [self.Father, self.Mother, self.BioFather, self.BioMother].map(Number).filter((id) => id > 0)
+  );
   const ids = [];
   for (const person of all) {
     const id = Number(person.Id);

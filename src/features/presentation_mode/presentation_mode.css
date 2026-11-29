@@ -143,3 +143,14 @@ body.darkMode #wbe-pm-overlay {
 body.darkMode #wbe-pm-badge .wbe-pm-status {
   color: #bbb;
 }
+
+/* Turned off from this tab: the label stays, greyed, with a button to turn it on again. */
+#wbe-pm-badge.wbe-pm-is-off .wbe-pm-label {
+  color: #777;
+}
+
+#wbe-pm-badge .wbe-pm-close {
+  padding: 2px 6px;
+  border-color: transparent;
+  background: transparent;
+}

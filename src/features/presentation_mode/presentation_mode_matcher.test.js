@@ -19,6 +19,8 @@ const facts = [
     photo: "",
     bioPrivate: true,
     publicName: "Ian C. Example",
+    lastNames: [["example"]],
+    years: [1969],
   },
   {
     id: 102,
@@ -31,10 +33,15 @@ const facts = [
     photo: "",
     bioPrivate: false,
     publicName: "Private",
+    lastNames: [["van", "der", "byl"]],
+    years: [1947],
   },
 ];
 const compiled = compileFacts(facts);
-const hidden = (text, ids) => findPrivateRanges(text, compiled, ids).map(([s, e]) => text.slice(s, e));
+const hidden = (text, ids, options) =>
+  findPrivateRanges(text, compiled, ids, null, options).map(([s, e]) => text.slice(s, e));
+// A date is hidden only where the text around it names its person (see the file comment).
+const nextTo = (card) => ({ card });
 
 describe("findPrivateRanges", () => {
   test("full dates in the usual formats", () => {
@@ -50,16 +57,19 @@ describe("findPrivateRanges", () => {
       "14.4.1969",
       "14 Apr. 1969",
     ]) {
-      expect(hidden(`Born ${date} in`)).toEqual([date]);
+      expect(hidden(`Ian Example, born ${date} in`)).toEqual([date]);
     }
   });
 
   test("leaves other dates alone", () => {
-    expect(hidden("Born 15 Apr 1969, 14 Apr 1970, 114 Apr 1969, 14 Apr 19690")).toEqual([]);
+    expect(hidden("Example: born 15 Apr 1969, 14 Apr 1970, 114 Apr 1969, 14 Apr 19690")).toEqual([]);
   });
 
   test("month and year when there is no day", () => {
-    expect(hidden("born Sept 1947 or September 1947, not Sep 1948")).toEqual(["Sept 1947", "September 1947"]);
+    expect(hidden("born Sept 1947 or September 1947, not Sep 1948", [], nextTo("Van der Byl"))).toEqual([
+      "Sept 1947",
+      "September 1947",
+    ]);
   });
 
   test("private name phrases everywhere, but not the public form", () => {
@@ -111,8 +121,79 @@ describe("findPrivateRanges", () => {
     // Their own words still count; the page's context (101 here) doesn't apply to someone else's link.
     expect(linked("Fred", 102)).toEqual(["Fred"]);
     expect(linked("Christopher", 0)).toEqual([]);
-    // Dates and email addresses aren't names: hidden anyway.
-    expect(linked("14 April 1969 a@b.com", 0)).toEqual(["14 April 1969", "a@b.com"]);
+    // Their dates too: a public person born the same day isn't them. Email addresses are hidden anyway.
+    expect(linked("14 April 1969 a@b.com", 0)).toEqual(["a@b.com"]);
+    expect(linked("14 April 1969", 101)).toEqual(["14 April 1969"]);
+  });
+
+  test("a namesake whose years are all different keeps their name", () => {
+    // A living Jeremiah Cahir, born 1955, whose first name the public can't see.
+    const named = compileFacts([
+      {
+        id: 201,
+        name: "Cahir-30",
+        hidden: false,
+        phrases: ["Jeremiah Cahir", "Cahir, Jeremiah"],
+        tokens: ["Jeremiah"],
+        privateWords: ["jeremiah"],
+        dates: [{ y: 1955, m: 3, d: 3 }],
+        places: [],
+        lastNames: [["cahir"]],
+        years: [1955],
+      },
+    ]);
+    const shown = (text, card, ids = []) =>
+      findPrivateRanges(text, named, ids, null, { card }).map(([s, e]) => text.slice(s, e));
+    // His great-grandfather's profile heading and biography.
+    const heading = "Jeremiah Cahir 28° Born 21 Dec 1864 in County Clare, Ireland Died 24 Dec 1932 at age 68";
+    expect(shown("Jeremiah Cahir", heading)).toEqual([]);
+    expect(shown("BIRTH: Jeremiah Cahir was 34 [really 36] in 1901; 45 in 1911.", undefined)).toEqual([]);
+    // Nothing to tell them apart by, or a year that fits him (give or take one): hidden.
+    expect(shown("Jeremiah Cahir", "Jeremiah Cahir")).toEqual(["Jeremiah"]);
+    expect(shown("Jeremiah Cahir", "Jeremiah Cahir 1950s")).toEqual(["Jeremiah"]);
+    expect(shown("Jeremiah Cahir", "Jeremiah Cahir b. 1956 m. 1980")).toEqual(["Jeremiah"]);
+    // On his own page, or linked from the row: his, whatever the years.
+    expect(shown("Jeremiah Cahir", heading, [201])).toEqual(["Jeremiah"]);
+    // Nobody's years known: hidden.
+    const yearless = compileFacts([{ ...named.byId.get(201), years: [] }]);
+    expect(findPrivateRanges("Jeremiah Cahir", yearless, [], null, { card: heading })).toEqual([[0, 8]]);
+  });
+
+  test("a date is hidden only next to the person's surname", () => {
+    const dated = compileFacts([
+      {
+        id: 301,
+        name: "Jones-1",
+        hidden: false,
+        phrases: [],
+        tokens: [],
+        dates: [{ y: 1950, m: 10, d: 31 }],
+        places: [],
+        lastNames: [["jones"], ["van", "der", "byl"]],
+        years: [1950],
+      },
+    ]);
+    const shown = (text, card, ids = []) =>
+      findPrivateRanges(text, dated, ids, null, { card }).map(([s, e]) => text.slice(s, e));
+    // A public profile's heading that happens to share the date.
+    expect(shown("31 Oct 1950", "John Franklin Candy 16° Born 31 Oct 1950 in Newmarket, Ontario")).toEqual([]);
+    expect(shown("Born 31 Oct 1950 in Newmarket", undefined)).toEqual([]);
+    // Next to one of their surnames (all of its words), in their own context, or from an older list: hidden.
+    expect(shown("31 Oct 1950", "Mary Jones b. 31 Oct 1950")).toEqual(["31 Oct 1950"]);
+    expect(shown("31 Oct 1950", "Mary Van der Byl b. 31 Oct 1950")).toEqual(["31 Oct 1950"]);
+    expect(shown("31 Oct 1950", "Mary Byl b. 31 Oct 1950")).toEqual([]);
+    expect(shown("31 Oct 1950", "Born 31 Oct 1950", [301])).toEqual(["31 Oct 1950"]);
+    const old = compileFacts([{ ...dated.byId.get(301), lastNames: undefined }]);
+    expect(findPrivateRanges("31 Oct 1950", old)).toEqual([[0, 11]]);
+  });
+
+  test("an unlisted profile's ID wherever it is", () => {
+    expect(hidden("Van der Byl-7", [], nextTo("Someone Else 1820-1890"))).toEqual(["Van der Byl-7"]);
+  });
+
+  test("text the public can read anyway: only email addresses", () => {
+    const text = "Ian Christopher Example, born 14 Apr 1969 in Birkenhead; a@b.com";
+    expect(hidden(text, [101], { people: false })).toEqual(["a@b.com"]);
   });
 
   test("a match inside a longer word does not count", () => {
@@ -169,6 +250,10 @@ describe("pageProfileKey", () => {
     expect(pageProfileKey("https://www.wikitree.com/wiki/O%27Brien-12")).toBe("O'Brien-12");
     expect(pageProfileKey("https://www.wikitree.com/treewidget/Example-7/5")).toBe("Example-7");
     expect(pageProfileKey("https://www.wikitree.com/index.php?title=Special:EditPerson&u=12345")).toBe("12345");
+    expect(pageProfileKey("https://www.wikitree.com/index.php?title=Special:EditPerson&w=Van%20der%20Byl-59")).toBe(
+      "Van_der_Byl-59"
+    );
+    expect(pageProfileKey("https://www.wikitree.com/index.php?title=Special:EditPerson&w=nonsense")).toBeNull();
   });
   test("not other pages, or the apps", () => {
     expect(pageProfileKey("https://www.wikitree.com/wiki/Category:Example_Name")).toBeNull();

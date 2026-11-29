@@ -5,12 +5,20 @@ Created By: Ian Beacall (Beacall-6)
 /*
 Finds private facts in page text.
 
-Some facts are specific enough to hide wherever they appear: a full name with a private part ("Ian Christopher
+Some facts are specific enough to look for everywhere: a full name with a private part ("Ian Christopher
 Beacall"), a full date ("14 Apr 1969"), the ID of an unlisted profile. Others would hide far too much if hidden
 everywhere ("Christopher", "1969", "Birkenhead"), so they are hidden only in that person's context: on their own
 pages, or in a row or list item that links to them.
 
-A name inside a link to a profile belongs to that profile: "Philip Beacall" linking to a public ancestor isn't the
+Even full names and dates are shared, though. A living Jeremiah Cahir is often named after an ancestor who is on
+public profiles all over the site, and with thousands of private profiles on a watchlist, a good share of all dates
+are somebody's private birth or death date. So outside the person's own context, the text around a match (its
+"card": the name and dates in a tree box, say) has to fit them:
+- a name isn't hidden when the card's years are all someone else's (Jeremiah Cahir 1864-1932, not the one born in
+  1955), and
+- a date is hidden only when the card has one of their surnames in it.
+
+Text inside a link to a profile belongs to that profile: "Philip Beacall" linking to a public ancestor isn't the
 private Philip Beacall, so there only the linked person's own facts count.
 
 Matching: thousands of names and dates make one huge regular expression slow, so each pattern is filed under the
@@ -55,10 +63,10 @@ function firstWord(text) {
 }
 
 /**
- * Patterns filed under the word they start with. Each pattern remembers whose it is (owners: profile Ids) and
- * whether it is a name, so a name in a link to someone else can be left alone. A name can also say which of its
- * words are private (privateWords, lowercase): then only those are hidden, so "Alan Christopher Example" shows
- * the "Alan" and "Example" the public can see anyway. Without privateWords, the whole match is hidden.
+ * Patterns filed under the word they start with. Each pattern remembers whose it is (owners: profile Ids) and what
+ * kind of fact it is ("name", "date" or "id"), so it can be left alone where it is someone else's. A name can also
+ * say which of its words are private (privateWords, lowercase): then only those are hidden, so "Alan Christopher
+ * Example" shows the "Alan" and "Example" the public can see anyway. Without privateWords, the whole match is hidden.
  */
 class AnchorIndex {
   constructor() {
@@ -66,14 +74,14 @@ class AnchorIndex {
     this.entries = new Map();
   }
 
-  add(source, anchors, { owner = null, isName = false, privateWords = null } = {}) {
+  add(source, anchors, { owner = null, kind = null, privateWords = null } = {}) {
     const words = privateWords ? new Set([...privateWords].map((word) => word.toLowerCase())) : null;
     let entry = this.entries.get(source);
     if (entry) {
       // The same name for two people: hide the words private for either (all of it if either hides all).
       entry.privateWords = entry.privateWords && words ? new Set([...entry.privateWords, ...words]) : null;
     } else {
-      entry = { regex: new RegExp(source + END, "iuy"), owners: new Set(), isName, privateWords: words };
+      entry = { regex: new RegExp(source + END, "iuy"), owners: new Set(), kind, privateWords: words };
       this.entries.set(source, entry);
       for (const anchor of new Set(anchors.map((a) => a.toLowerCase()).filter(Boolean))) {
         if (!this.map.has(anchor)) this.map.set(anchor, []);
@@ -110,18 +118,19 @@ function monthAnchors(m) {
 }
 
 /** The ways a full date or a month and year gets written. */
-export function addDatePatterns(index, { y, m, d }) {
+export function addDatePatterns(index, { y, m, d }, { owner = null } = {}) {
   if (!y || !m) return;
   const month = monthSource(m);
+  const options = { owner, kind: "date" };
   if (d) {
     const day = `0?${d}(?:st|nd|rd|th)?`;
-    index.add(`${day}${SEP}(?:of\\s+)?${month}${SEP}${y}`, dayAnchors(d)); // 14 Apr 1969, 14th of April, 1969
-    index.add(`${month}${SEP}${day}${SEP}${y}`, monthAnchors(m)); // April 14, 1969
-    index.add(`${y}${SEP}0?${m}${SEP}0?${d}`, [`${y}`]); // 1969-04-14
-    index.add(`0?${d}${SEP}0?${m}${SEP}${y}`, [`${d}`, `0${d}`]); // 14/04/1969
-    index.add(`0?${m}${SEP}0?${d}${SEP}${y}`, [`${m}`, `0${m}`]); // 04/14/1969
+    index.add(`${day}${SEP}(?:of\\s+)?${month}${SEP}${y}`, dayAnchors(d), options); // 14 Apr 1969, 14th of April, 1969
+    index.add(`${month}${SEP}${day}${SEP}${y}`, monthAnchors(m), options); // April 14, 1969
+    index.add(`${y}${SEP}0?${m}${SEP}0?${d}`, [`${y}`], options); // 1969-04-14
+    index.add(`0?${d}${SEP}0?${m}${SEP}${y}`, [`${d}`, `0${d}`], options); // 14/04/1969
+    index.add(`0?${m}${SEP}0?${d}${SEP}${y}`, [`${m}`, `0${m}`], options); // 04/14/1969
   } else {
-    index.add(`${month}${SEP}${y}`, monthAnchors(m)); // Apr 1969
+    index.add(`${month}${SEP}${y}`, monthAnchors(m), options); // Apr 1969
   }
 }
 
@@ -162,9 +171,11 @@ export function compileFacts(facts, { emails = true } = {}) {
 
     // privateWords is missing from lists built by older versions: then whole names are hidden.
     const privateWords = fact.hidden ? null : fact.privateWords || null;
-    fact.phrases.forEach((phrase) => global.addPhrase(phrase, { owner: fact.id, isName: true, privateWords }));
-    fact.dates.forEach((date) => addDatePatterns(global, date));
-    if (fact.hidden && fact.name) global.add(profileIdSource(fact.name), [firstWord(fact.name)], { owner: fact.id });
+    fact.phrases.forEach((phrase) => global.addPhrase(phrase, { owner: fact.id, kind: "name", privateWords }));
+    fact.dates.forEach((date) => addDatePatterns(global, date, { owner: fact.id }));
+    if (fact.hidden && fact.name) {
+      global.add(profileIdSource(fact.name), [firstWord(fact.name)], { owner: fact.id, kind: "id" });
+    }
 
     const own = new AnchorIndex();
     fact.tokens.forEach((token) => own.addPhrase(token));
@@ -180,37 +191,100 @@ export function compileFacts(facts, { emails = true } = {}) {
   return { global, context, byId, idByName, emails };
 }
 
+// Its own expression: WORD's lastIndex is in use while a card is read.
+const CARD_WORD = /[\p{L}\p{N}]+/gu;
+// A year is a whole word ("1864", not the "1864" in "A1864"); taken from the words, as Safari before 16.4 can't
+// parse a lookbehind.
+const YEAR_WORD = /^(1\d{3}|20\d{2})$/;
+
+/** The words and years of a card (see the file comment), worked out only when a match needs them. */
+function cardReader(card, text) {
+  let read = null;
+  return () => {
+    if (!read) {
+      const value = (typeof card === "function" ? card() : card) ?? text;
+      const all = value.toLowerCase().match(CARD_WORD) || [];
+      const words = new Set(all.filter((w) => w.length > 1));
+      const years = new Set(all.filter((w) => YEAR_WORD.test(w)).map(Number));
+      read = { words, years };
+    }
+    return read;
+  };
+}
+
+/** A name match is someone else's when the card has years and none of them is (within a year) one of theirs. */
+function isNamesake(fact, card) {
+  const { years } = card();
+  if (!years.size || !fact?.years?.length) return false;
+  return ![...years].some((year) => fact.years.some((own) => Math.abs(own - year) <= 1));
+}
+
+/** A date match is theirs only when the card names them: all the words of one of their surnames are in it. */
+function cardNames(fact, card) {
+  // Lists from older versions don't have surnames: hide the date, as before.
+  if (!fact?.lastNames?.length) return true;
+  const { words } = card();
+  return fact.lastNames.some((surname) => surname.every((word) => words.has(word)));
+}
+
+/** Whether a match of a fact looked for everywhere (see the file comment) is to be hidden here. */
+function globalApplies({ owners, kind }, compiled, context, linkedId, card) {
+  if (!owners.size) return true;
+  // In a link, only the linked person's own facts.
+  if (linkedId !== null && linkedId !== undefined) return owners.has(linkedId);
+  for (const owner of owners) if (context.has(owner)) return true;
+  const people = [...owners].map((owner) => compiled.byId.get(owner));
+  if (kind === "name") return !people.every((fact) => isNamesake(fact, card));
+  if (kind === "date") return people.some((fact) => cardNames(fact, card));
+  return true;
+}
+
 /**
  * Where the private facts are in a text.
  * @param {string} text
  * @param {Object} compiled From compileFacts()
  * @param {Iterable<number>} [contextIds] The people this text belongs to (see the file comment)
- * @param {number|null} [linkedId] For text in a link to a profile (see personInLink): that profile's Id, or 0 when
- *   nothing about them is private. Then only that person's names and facts count, and contextIds are ignored.
+ * @param {number|null} [linkedId] For text that belongs to one profile (in a link to it, see personInLink, or the
+ *   heading of its page): that profile's Id, or 0 when nothing about them is private. Then only that person's
+ *   facts count, and contextIds are ignored.
+ * @param {Object} [options]
+ * @param {string|Function} [options.card] The text around this one (see the file comment), or a function that
+ *   returns it; without one, the text itself
+ * @param {boolean} [options.people] False for text the public can read anyway (a public biography): then only
+ *   email addresses are hidden
  * @returns {Array<[number, number]>} Start and end offsets, sorted and merged
  */
-export function findPrivateRanges(text, compiled, contextIds = [], linkedId = null) {
+export function findPrivateRanges(
+  text,
+  compiled,
+  contextIds = [],
+  linkedId = null,
+  { card = null, people = true } = {}
+) {
   if (!text || !compiled) return [];
   const inLink = linkedId !== null && linkedId !== undefined;
-  const indexes = [compiled.global];
-  for (const id of inLink ? [linkedId] : contextIds) {
+  const context = new Set(inLink ? [linkedId] : contextIds);
+  const indexes = people ? [compiled.global] : [];
+  for (const id of people ? context : []) {
     const own = compiled.context.get(id);
     if (own) indexes.push(own);
   }
+  const readCard = cardReader(card, text);
 
   const ranges = [];
   WORD.lastIndex = 0;
   let word;
-  while ((word = WORD.exec(text))) {
+  while (indexes.length && (word = WORD.exec(text))) {
     const key = word[0].toLowerCase();
     for (const index of indexes) {
       const patterns = index.map.get(key);
       if (!patterns) continue;
-      for (const { regex, owners, isName, privateWords } of patterns) {
-        if (inLink && isName && index === compiled.global && !owners.has(linkedId)) continue;
+      for (const entry of patterns) {
+        const { regex, privateWords } = entry;
         regex.lastIndex = word.index;
         const match = regex.exec(text);
         if (!match) continue;
+        if (index === compiled.global && !globalApplies(entry, compiled, context, linkedId, readCard)) continue;
         if (!privateWords) {
           ranges.push([word.index, word.index + match[0].length]);
           continue;
@@ -264,8 +338,8 @@ export function personIdFromHref(href, compiled) {
 }
 
 /**
- * The profile a page is about, for asking the API: "Example-7" from /wiki/Example-7 (or the tree widget), or the
- * numeric Id from an edit page. Null for any other page, and in the apps.
+ * The profile a page is about, for asking the API: "Example-7" from /wiki/Example-7 (or the tree widget), or from an
+ * edit page the numeric Id (u=) or WikiTree ID (w=) it was opened with. Null for any other page, and in the apps.
  */
 export function pageProfileKey(href) {
   let url;
@@ -280,6 +354,9 @@ export function pageProfileKey(href) {
   if (/^Special:EditPerson$/i.test(url.searchParams.get("title") || "")) {
     const id = url.searchParams.get("u") || "";
     if (/^\d+$/.test(id)) return id;
+    // WikiTree also opens it by WikiTree ID: ...&w=Example-7.
+    const name = (url.searchParams.get("w") || "").match(/^\p{L}[^/?#:]*?-\d+$/u);
+    if (name) return name[0].replace(/ /g, "_");
   }
   return null;
 }

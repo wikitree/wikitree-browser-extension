@@ -52,7 +52,7 @@ const PEOPLE_BATCH = 100;
 // Public (50) and Open (60) profiles have nothing private.
 const PUBLIC_PRIVACY = 50;
 // Bumped when the way facts are worked out changes, so lists built the old way are rebuilt.
-const FACTS_VERSION = 5;
+const FACTS_VERSION = 6;
 const FIELDS = [
   "Id",
   "Name",
@@ -127,9 +127,10 @@ async function privateWatchlistIds(onProgress) {
 /** The member's living close family to hide whole (see closeFamilyToHide). Nothing if WikiTree won't say. */
 async function closeFamilyIds(userId) {
   if (!userId) return [];
-  const fields = "Id,Father,Mother,IsLiving,IsMember";
+  const fields = "Id,Father,Mother,BioFather,BioMother,IsLiving,IsMember";
   try {
-    // nuclear=1 sometimes leaves the member out, so they are fetched on their own as well.
+    // nuclear=1 sometimes leaves the member out (and sometimes blanks BioFather), so they are fetched on their own as
+    // well, and that answer wins.
     const [family, self] = await Promise.all([
       callApi({ action: "getPeople", keys: String(userId), nuclear: 1, fields }, true),
       callApi({ action: "getPeople", keys: String(userId), fields }, true),

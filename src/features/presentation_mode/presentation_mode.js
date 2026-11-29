@@ -61,6 +61,16 @@ const SKIP = "script, style, noscript, template, #wbe-pm-badge, #wbe-pm-overlay"
 const FIELDS =
   "input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=submit]):not([type=button]), textarea";
 const MAX_CONTEXT_LINKS = 200;
+// The text around a match that has to fit its person (see presentation_mode_matcher.js): the biggest block around
+// it with at most this many characters (a box in a tree, a profile's heading, a paragraph).
+const CARD_MAX = 600;
+// On a page about one person, their heading (name and dates) belongs to them, and so does the breadcrumb at the
+// foot of the page ("WikiTree > C > Cahir > Jeremiah Cahir"), which ends with their name.
+const HEADING = ".x-heading, h1, .x-breadcrumbs";
+// Their biography, on the profile and in the editor. When the public can read it, there's nothing to hide in it.
+const BIOGRAPHY = ".body-text, #wpTextbox1, .cm-editor, .CodeMirror";
+// This tab turned Presentation Mode off: show a way to turn it back on.
+const OFF_KEY = "wbe-pm-off";
 const LOCK_ICON =
   '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" ' +
   'stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/>' +
@@ -82,21 +92,23 @@ const CLOUD = "rgba(170,215,170,.45)";
 const SMEAR =
   "0 0 .55em rgba(80,150,80,.7),.4em 0 .55em rgba(80,150,80,.5),-.4em 0 .55em rgba(80,150,80,.5)," +
   "0 .25em .5em rgba(80,150,80,.35),0 -.25em .5em rgba(80,150,80,.35)";
+// Every rule that hides highlighted text is limited to HIDING. Check mode must not set the highlight's colour at all:
+// a highlight's `color: inherit` takes the parent's highlight colour, which is transparent, not the text's colour.
 const MARKING_CSS = [
   // Underline (the default): a blank line, as on a form.
-  `::highlight(wbe-pm){color:transparent;text-decoration:${LINE}}`,
+  `${HIDING} ::highlight(wbe-pm){color:transparent;text-decoration:${LINE}}`,
   `${LINES} ${SHUT} *{color:transparent!important;text-decoration-color:transparent!important;` +
     "text-shadow:none!important}",
   `${LINES} ${SHUT}:not(img):not(iframe){color:transparent!important;text-shadow:none!important;` +
     `text-decoration:${LINE}!important}`,
   // Blur: a plain blur leaves the shape of a word readable, so the shadows smear it sideways and up and down too,
   // in green. Whole elements get the same green smudge (a blur filter on a link leaves its colour and shape).
-  `html.wbe-pm-blur ::highlight(wbe-pm){color:transparent;background-color:${CLOUD};text-shadow:${SMEAR}}`,
+  `${HIDING}.wbe-pm-blur ::highlight(wbe-pm){color:transparent;background-color:${CLOUD};text-shadow:${SMEAR}}`,
   `${HIDING}.wbe-pm-blur ${SHUT}:not(img):not(iframe),${HIDING}.wbe-pm-blur ${SHUT} *{color:transparent!important;` +
     `text-decoration-color:transparent!important;text-shadow:${SMEAR}!important}`,
   `${HIDING}.wbe-pm-blur ${SHUT}:not(img):not(iframe){background-color:${CLOUD}!important}`,
   // White bars. (brightness(0) invert(1) turns a photo white.)
-  "html.wbe-pm-bars ::highlight(wbe-pm){color:transparent;background-color:#fff;text-shadow:none}",
+  `${HIDING}.wbe-pm-bars ::highlight(wbe-pm){color:transparent;background-color:#fff;text-shadow:none}`,
   `${HIDING}.wbe-pm-bars ${SHUT}:not(img):not(iframe),${HIDING}.wbe-pm-bars ${SHUT} *{color:transparent!important;` +
     "text-decoration-color:transparent!important;text-shadow:none!important;background-color:#fff!important}",
   `${HIDING}.wbe-pm-bars img${SHUT},${HIDING}.wbe-pm-bars iframe${SHUT},${HIDING}.wbe-pm-bars ${SHUT} img{` +
@@ -105,8 +117,7 @@ const MARKING_CSS = [
   `${HIDING}:not(.wbe-pm-bars) img${SHUT},${HIDING}:not(.wbe-pm-bars) iframe${SHUT},` +
     `${HIDING}:not(.wbe-pm-bars) ${SHUT} img{filter:blur(16px)!important}`,
   // Check: show everything that would be hidden, marked.
-  "html.wbe-pm-check ::highlight(wbe-pm){color:inherit;background-color:rgba(255,213,0,.6);text-shadow:none;" +
-    "text-decoration:underline wavy #c00}",
+  "html.wbe-pm-check ::highlight(wbe-pm){background-color:rgba(255,213,0,.6);text-decoration:underline wavy #c00}",
   "html.wbe-pm-check .wbe-pm-hide{outline:2px dashed #c00!important;outline-offset:1px}",
 ].join("");
 // Classes on <html> that frames copy from the page.
@@ -117,8 +128,12 @@ const state = {
   record: null,
   // The private facts of the page's own person and their close family (see checkPagePerson).
   pageFacts: [],
+  // False when the WikiTree Team's check of the page's person failed: then their privacy isn't known.
+  pageChecked: true,
   compiled: null,
   pageIds: new Set(),
+  // On a page about one person: their Id, or 0 if nothing about them is private. Null on other pages.
+  pageOwner: null,
   // The page's highlight. Each frame has its own, in `docs`.
   highlight: null,
   // Document → {highlight, pageIds, round}: the page and the same-site frames in it (the profile's tree widget).
@@ -139,7 +154,10 @@ shouldInitializeFeature("presentationMode").then((result) => {
   } else {
     // The early script hid the page because the feature is on, but it doesn't run here (or already runs in
     // another copy of the extension, which reveals the page itself).
-    if (!document.documentElement.hasAttribute("data-wbe-presentationMode")) revealEverything();
+    if (!document.documentElement.hasAttribute("data-wbe-presentationMode")) {
+      revealEverything();
+      if (readSession(OFF_KEY)) showOffBadge();
+    }
   }
 });
 
@@ -149,7 +167,9 @@ async function init() {
   addMarkingStyle(document);
   document.documentElement.classList.toggle("wbe-pm-blur", state.options.hideStyle === "blur");
   document.documentElement.classList.toggle("wbe-pm-bars", state.options.hideStyle === "bars");
-  document.documentElement.classList.toggle("wbe-pm-check", readCheckMode());
+  document.documentElement.classList.toggle("wbe-pm-check", readSession(CHECK_KEY));
+  // On again: the label that offered to turn it on isn't wanted any more.
+  writeSession(OFF_KEY, false);
 
   if (typeof Highlight === "undefined" || !CSS.highlights) {
     showOverlay({
@@ -195,9 +215,11 @@ async function checkPagePerson(userId) {
       await storePageFacts(userId, key, facts);
     }
     state.pageFacts = facts;
+    state.pageChecked = true;
     return true;
   } catch (error) {
     console.warn("Presentation Mode: could not check this profile", error);
+    state.pageChecked = false;
     return false;
   }
 }
@@ -286,6 +308,7 @@ function useRecord(record) {
   [...(record.facts || []), ...state.pageFacts].forEach((fact) => facts.set(fact.id, fact));
   state.compiled = compileFacts([...facts.values()], { emails: true });
   state.pageIds = pagePersonIds();
+  state.pageOwner = pageProfileKey(window.location.href) ? [...state.pageIds][0] ?? 0 : null;
   rescanAll();
   startObserving();
   reveal();
@@ -322,9 +345,14 @@ function rescanAll() {
     doc.querySelectorAll(`.${HIDE_CLASS}`).forEach((el) => el.classList.remove(HIDE_CLASS));
   }
   // Frames are rescanned when this reaches their <iframe> (see processFrame).
-  scanSubtree(document.body, new Map());
+  scanSubtree(document.body, newCache());
   scanSpecialAreas();
   scrubTitle();
+}
+
+/** What one pass over the page works out once: each element's block of people and its card. */
+function newCache() {
+  return { blocks: new Map(), cards: new Map(), lengths: new Map() };
 }
 
 function scanSubtree(root, cache) {
@@ -351,7 +379,10 @@ function scanTextNode(node, cache) {
   const text = node.nodeValue;
   const parent = node.parentElement;
   if (!text || text.length < 2 || !parent || parent.closest(SKIP)) return;
-  const ranges = findPrivateRanges(text, state.compiled, contextIds(parent, cache), linkedPerson(parent));
+  const ranges = findPrivateRanges(text, state.compiled, contextIds(parent, cache), ownerOf(parent), {
+    card: () => cardText(parent, cache),
+    people: !inPublicBiography(parent),
+  });
   if (!ranges.length) return;
   const list = ranges.map(([start, end]) => {
     const range = node.ownerDocument.createRange();
@@ -386,13 +417,56 @@ function linkedPerson(element) {
   return personInLink(link.getAttribute("href"), link.getAttribute("data-id"), state.compiled);
 }
 
+/**
+ * The one person something belongs to, if it is known (see findPrivateRanges' linkedId): the person a link is to,
+ * or on a page about one person, that person for their heading.
+ */
+function ownerOf(element) {
+  const linked = linkedPerson(element);
+  if (linked !== null) return linked;
+  if (state.pageOwner !== null && element.ownerDocument === document && element.closest(HEADING)) {
+    return state.pageOwner;
+  }
+  return null;
+}
+
+/**
+ * In the biography of the page's person when the public can read it (on their profile, or in the editor): then it
+ * hides nothing the public can't see, so only email addresses are hidden there. Not when the WikiTree Team's check
+ * of the person failed, as then nobody knows whether the public can read it.
+ */
+function inPublicBiography(element) {
+  if (state.pageOwner === null || !state.pageChecked || element.ownerDocument !== document) return false;
+  return !pageBioIsPrivate() && Boolean(element.closest(BIOGRAPHY));
+}
+
+/**
+ * The text around an element (see CARD_MAX): the biggest block around it with at most CARD_MAX characters, or the
+ * element's own text if it is already bigger.
+ */
+function cardText(element, cache) {
+  if (cache.cards.has(element)) return cache.cards.get(element);
+  const length = (el) => {
+    if (!cache.lengths.has(el)) cache.lengths.set(el, el.textContent.length);
+    return cache.lengths.get(el);
+  };
+  let card = element;
+  for (let el = element.parentElement; el && el !== el.ownerDocument.documentElement; el = el.parentElement) {
+    if (length(el) > CARD_MAX) break;
+    card = el;
+  }
+  const text = card.textContent;
+  cache.cards.set(element, text);
+  return text;
+}
+
 /** Walks up from an element to the first row or block with links to people, and returns the private ones. */
 function blockIds(element, cache) {
   const passed = [];
   let ids = NO_IDS;
   for (let el = element, depth = 0; el && depth < MAX_BLOCK_DEPTH; el = el.parentElement, depth++) {
-    if (cache.has(el)) {
-      ids = cache.get(el);
+    if (cache.blocks.has(el)) {
+      ids = cache.blocks.get(el);
       break;
     }
     passed.push(el);
@@ -403,7 +477,7 @@ function blockIds(element, cache) {
       break;
     }
   }
-  passed.forEach((el) => cache.set(el, ids));
+  passed.forEach((el) => cache.blocks.set(el, ids));
   return ids;
 }
 
@@ -447,7 +521,7 @@ function scanElement(el) {
 
   const title = el.getAttribute("title");
   if (title) {
-    const scrubbed = scrubText(title, contextIds(el, new Map()), linkedPerson(el));
+    const scrubbed = scrubText(title, contextIds(el, newCache()), ownerOf(el));
     if (scrubbed !== title) el.setAttribute("title", scrubbed);
   }
 }
@@ -465,13 +539,14 @@ function isPrivatePhoto(src) {
 function fieldIsPrivate(field) {
   const value = field.value;
   if (!value) return false;
-  // The biography box of someone whose biography the public can't see.
+  // The biography box of someone whose biography the public can't see; or can see, so nothing in it is private.
   if (field.id === "wpTextbox1" && pageBioIsPrivate()) return true;
+  if (inPublicBiography(field)) return false;
   // A box can only be blurred whole. An email address in a big text box (a page's wiki text) is on a page anyone
   // can read, and blurring the whole box for it hides far too much, so there only private people's details count.
   // A one-line field holding an email address (an account setting) is still hidden.
   const compiled = field.matches("textarea") ? { ...state.compiled, emails: false } : state.compiled;
-  return findPrivateRanges(value, compiled, contextIds(field, new Map())).length > 0;
+  return findPrivateRanges(value, compiled, contextIds(field, newCache())).length > 0;
 }
 
 function pageBioIsPrivate() {
@@ -487,9 +562,16 @@ function scanSpecialAreas() {
   state.extraRanges = [];
   if (!pageBioIsPrivate()) return;
 
+  // The whole biography: its sources and any sections after them are in it too, and the public sees none of it.
   const start = document.getElementById("Biography");
+  const body = start?.closest(".body-text");
   const end = document.getElementById("Sources");
-  if (start && end && start.compareDocumentPosition(end) & Node.DOCUMENT_POSITION_FOLLOWING) {
+  if (body) {
+    const range = new Range();
+    range.setStartAfter(start);
+    range.setEnd(body, body.childNodes.length);
+    state.extraRanges.push(range);
+  } else if (start && end && start.compareDocumentPosition(end) & Node.DOCUMENT_POSITION_FOLLOWING) {
     const range = new Range();
     range.setStartAfter(start);
     range.setEndBefore(end);
@@ -520,7 +602,8 @@ function scrubTitle() {
     const fact = state.compiled.byId.get(id);
     if (fact?.hidden && fact.name && title.includes(fact.name)) title = title.split(fact.name).join("Private");
   }
-  title = scrubText(title, state.pageIds);
+  // The tab title of a page about one person belongs to them ("Jeremiah Cahir (1864-1932)").
+  title = scrubText(title, state.pageIds, state.pageOwner);
   if (title !== document.title) document.title = title;
 }
 
@@ -554,7 +637,7 @@ function processFrame(iframe) {
   entry.round = state.scanRound;
   entry.pageIds = new Set(state.pageIds);
   personIdsOfPage(doc.location).forEach((id) => entry.pageIds.add(id));
-  scanSubtree(doc.body, new Map());
+  scanSubtree(doc.body, newCache());
   showDocument(doc);
   return false;
 }
@@ -762,7 +845,7 @@ function pointIsIn(range, x, y) {
 }
 
 function onMutations(mutations) {
-  const cache = new Map();
+  const cache = newCache();
   let specialAreas = false;
   let title = false;
   for (const mutation of mutations) {
@@ -847,7 +930,11 @@ function showAnywayAction() {
 function turnOffAction() {
   return {
     label: "Turn Presentation Mode off",
-    run: () => chrome.storage.sync.set({ presentationMode: false }, () => window.location.reload()),
+    run: () => {
+      // The page comes back with a button to turn it on again (see showOffBadge).
+      writeSession(OFF_KEY, true);
+      chrome.storage.sync.set({ presentationMode: false }, () => window.location.reload());
+    },
   };
 }
 
@@ -908,7 +995,7 @@ function showBadge() {
   badge.querySelector(".wbe-pm-check").addEventListener("click", () => {
     const on = !document.documentElement.classList.contains("wbe-pm-check");
     setRootClass("wbe-pm-check", on);
-    writeCheckMode(on);
+    writeSession(CHECK_KEY, on);
     updateBadge();
   });
   badge.querySelector(".wbe-pm-refresh").addEventListener("click", () => refreshFacts({ quiet: true }));
@@ -922,7 +1009,8 @@ function updateBadge(status) {
   const record = state.record;
   const people = record?.facts?.length ?? 0;
   const shown =
-    status ?? (document.documentElement.classList.contains("wbe-pm-check") ? "Checking: nothing hidden" : "");
+    status ??
+    (document.documentElement.classList.contains("wbe-pm-check") ? "Showing what it hides, marked in yellow" : "");
   badge.querySelector(".wbe-pm-status").textContent = shown;
   badge
     .querySelector(".wbe-pm-check")
@@ -938,18 +1026,44 @@ function updateBadge(status) {
     : "";
 }
 
-function readCheckMode() {
+/**
+ * After this tab turned Presentation Mode off (see turnOffAction), the label stays in the corner, with a button to
+ * turn it on again, until the tab is closed or the label is put away.
+ */
+function showOffBadge() {
+  if (!document.body || document.getElementById("wbe-pm-badge")) return;
+  const badge = document.createElement("div");
+  badge.id = "wbe-pm-badge";
+  badge.className = "wbe-pm-is-off";
+  badge.innerHTML =
+    `<span class="wbe-pm-label">${LOCK_ICON}Presentation Mode</span>` +
+    '<span class="wbe-pm-status">Off</span>' +
+    '<button type="button" class="wbe-pm-on" title="Turn Presentation Mode on again">On</button>' +
+    '<button type="button" class="wbe-pm-close" title="Put this label away" aria-label="Put this label away">×</button>';
+  badge.querySelector(".wbe-pm-on").addEventListener("click", () => {
+    writeSession(OFF_KEY, false);
+    chrome.storage.sync.set({ presentationMode: true }, () => window.location.reload());
+  });
+  badge.querySelector(".wbe-pm-close").addEventListener("click", () => {
+    writeSession(OFF_KEY, false);
+    badge.remove();
+  });
+  document.body.appendChild(badge);
+}
+
+/** A setting for this tab only (check mode, or that it turned Presentation Mode off). */
+function readSession(key) {
   try {
-    return sessionStorage.getItem(CHECK_KEY) === "1";
+    return sessionStorage.getItem(key) === "1";
   } catch (error) {
     return false;
   }
 }
 
-function writeCheckMode(on) {
+function writeSession(key, on) {
   try {
-    if (on) sessionStorage.setItem(CHECK_KEY, "1");
-    else sessionStorage.removeItem(CHECK_KEY);
+    if (on) sessionStorage.setItem(key, "1");
+    else sessionStorage.removeItem(key);
   } catch (error) {
     // not remembered: fine
   }

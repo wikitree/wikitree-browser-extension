@@ -21,6 +21,7 @@ export const GROUPS = [
     title: "Lost in the snow",
     meaning: "No birth or death date at all, not even a decade.",
     job: "Add a date: even a decade or an 'about' year helps.",
+    fixed: "date added", // on Santa's Nice List
     jobRank: 1,
     scored: true,
   },
@@ -30,6 +31,7 @@ export const GROUPS = [
     title: "Left out in the cold",
     meaning: "Born more than 110 years ago, but no death date.",
     job: "Find when they died, and add the date.",
+    fixed: "death date added",
     jobRank: 2,
     scored: true,
   },
@@ -41,6 +43,7 @@ export const GROUPS = [
     meaning: "Marked {{Unsourced}}.",
     job: "Add a source, then take away the {{Unsourced}} template.",
     notYet: "Sources alone don't count: take the {{Unsourced}} template out of the biography too.",
+    fixed: "sourced",
     jobRank: 3,
     scored: true,
   },
@@ -51,6 +54,7 @@ export const GROUPS = [
     one: "An empty chair at the table", // for one person (a door, a tooltip)
     meaning: "No parents entered.",
     job: "Add a parent.",
+    fixed: "parent added",
     jobRank: 4,
     scored: true,
   },
@@ -60,6 +64,7 @@ export const GROUPS = [
     title: "Not home for Christmas",
     meaning: "Not connected to the global family tree.",
     job: "Connect them to the global family tree.",
+    fixed: "connected",
     jobRank: 5,
     scored: true,
   },
@@ -211,6 +216,38 @@ export function recheckChristmas(previous, fresh, thisYear, source, memberId) {
       people.push({ ...slimChristmas(person, groups, source, memberId, before.Degrees), row: before.row });
   }
   return { people, fixed };
+}
+
+// --- Santa's Nice List: the profiles put right this season --------------------------------------------------------
+
+/**
+ * Those in `previous` (kept people) who needed help and, read again in `fresh` (getPeople or getProfile records),
+ * don't now: slimmed, with `groups` the scored groups they were in (what was put right) and their row. Anyone not
+ * read again (deleted, left the list, or not asked for) isn't counted.
+ */
+export function putRight(previous, fresh, thisYear, source = "cc7") {
+  const freshById = byIdOf(fresh || []);
+  const right = [];
+  for (const before of previous || []) {
+    if (!needsHelp(before.groups)) continue;
+    const person = freshById.get(String(before.Id));
+    if (!person || needsHelp(christmasGroups(person, thisYear, source))) continue;
+    right.push({
+      ...slimPerson(person, before.groups.filter((key) => SCORED.has(key)), before.Degrees),
+      row: before.row,
+    });
+  }
+  return right;
+}
+
+/** The Nice List after a check: the old and the newly put right, once each, leaving out anyone who needs help again. */
+export function mergeNiceList(before, right, people) {
+  const naughtyAgain = new Set((people || []).filter((p) => needsHelp(p.groups)).map((p) => String(p.Id)));
+  const merged = new Map();
+  for (const person of [...(before || []), ...(right || [])]) {
+    if (!naughtyAgain.has(String(person.Id))) merged.set(String(person.Id), person);
+  }
+  return [...merged.values()];
 }
 
 /**

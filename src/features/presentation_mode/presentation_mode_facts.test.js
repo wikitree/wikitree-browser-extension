@@ -95,6 +95,18 @@ describe("privateFactsFor", () => {
     expect(facts.places).toEqual(["Birkenhead, Cheshire, England, United Kingdom"]);
     expect(facts.bioPrivate).toBe(true);
     expect(facts.publicName).toBe("Ian C. Example");
+    // For telling them from namesakes, whatever the public can see.
+    expect(facts.lastNames).toEqual([["example"]]);
+    expect(facts.years).toEqual([1969]);
+  });
+
+  test("surnames as words, and both years", () => {
+    const facts = privateFactsFor(
+      { ...unlistedAuthed, LastNameCurrent: "Van der Byl", LastNameOther: "Smith, Jones", DeathDate: "2001-00-00" },
+      null
+    );
+    expect(facts.lastNames).toEqual([["example"], ["van", "der", "byl"], ["smith"], ["jones"]]);
+    expect(facts.years).toEqual([1947, 2001]);
   });
 
   test("unlisted: the public placeholder (Id -1) means everything is private", () => {
@@ -174,5 +186,22 @@ describe("close family", () => {
     };
     expect(closeFamilyToHide(people, 1).sort((a, b) => a - b)).toEqual([4, 5, 6, 7, 8, 10]);
     expect(closeFamilyToHide({ 4: people[4] }, 1)).toEqual([]);
+  });
+
+  test("birth parents count as parents; the children they had are siblings", () => {
+    // Adopted: Father and Mother (2, 3) are the adoptive parents, BioFather and BioMother (11, 12) the birth parents.
+    const me = { Id: 1, Father: 2, Mother: 3, BioFather: 11, BioMother: 12, IsLiving: 1, IsMember: 1 };
+    const people = {
+      1: me,
+      2: { Id: 2, IsLiving: 0, IsMember: 0 },
+      3: { Id: 3, IsLiving: 0, IsMember: 0 },
+      11: { Id: 11, IsLiving: 1, IsMember: 1 }, // living birth father, a member: shown, like a parent
+      12: { Id: 12, IsLiving: 1, IsMember: 0 }, // living birth mother, not a member: hidden
+      13: { Id: 13, Father: 11, Mother: 12, IsLiving: 1, IsMember: 1 }, // birth sister, a member: hidden
+    };
+    expect(closeFamilyToHide(people, 1).sort((a, b) => a - b)).toEqual([12, 13]);
+    // Without BioFather and BioMother the birth father would be taken for a spouse or sibling.
+    const { BioFather, BioMother, ...withoutBio } = me;
+    expect(closeFamilyToHide({ ...people, 1: withoutBio }, 1).sort((a, b) => a - b)).toEqual([11, 12, 13]);
   });
 });

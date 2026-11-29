@@ -23,7 +23,9 @@ import {
   GROUP_BY_KEY,
   GROUPS,
   groupsFor,
+  mergeNiceList,
   needsHelp,
+  putRight,
   recheckChristmas,
   rowLabel,
   summarize,
@@ -44,6 +46,18 @@ import {
 } from "./christmas_tree_doors";
 import { drawTree, isSummerChristmas, rowDescription } from "./christmas_tree_draw";
 import { lastSource, loadChristmasTree, rememberSource, saveChristmasTree } from "./christmas_tree_store";
+import {
+  loadSettings,
+  motionOn,
+  onSettingsChange,
+  prefersReducedMotion,
+  setSetting,
+  settings,
+  soundOn,
+  watchSettings,
+} from "./christmas_tree_settings";
+import * as sound from "./christmas_tree_sound";
+import * as fx from "./christmas_tree_fx";
 import "./christmas_tree.css";
 
 const APP_ID = "christmas_tree";
@@ -141,11 +155,111 @@ function createPopup() {
     tab.on("click", () => !busy && showSource(popup, source));
     popup.find(".ct-sources").append(tab);
   }
-  popup.find(".close-popup").on("click", () => popup.fadeOut(200, () => popup.remove()));
+  popup.append(cornerButtons(popup));
+  popup.find(".close-popup").on("click", () => {
+    sound.hush();
+    clearTimeout(popup.data("momentTimer"));
+    popup.fadeOut(200, () => popup.remove());
+  });
   $("body").append(popup);
   popup.css("left", Math.max(16, ($(window).width() - popup.outerWidth()) / 2));
   popup.draggable({ handle: ".ct-header", cancel: ".close-popup" });
+  scheduleMoments(popup);
   return popup;
+}
+
+// --- Sound and motion: the two small buttons in the popup's bottom right -----------------------------------------
+
+function cornerButtons(popup) {
+  const corner = $("<div class='ct-corner' role='group' aria-label='Sound and animation'>");
+  const soundButton = $("<button class='ct-sound-button'></button>").on("click", () => {
+    const on = !soundOn();
+    setSetting("sound", on);
+    if (on) sound.sleighBells(0, { shakes: 2, gain: 0.4 });
+    else sound.hush();
+  });
+  const motionButton = $("<button class='ct-motion-button'>✨</button>").on("click", () => {
+    setSetting("motion", !settings().motion);
+  });
+  const show = () => {
+    const on = soundOn();
+    soundButton.text(on ? "🔔" : "🔕").attr({
+      "aria-pressed": String(on),
+      title: on ? "Sound is on: click to mute" : "Sound is off: click to turn it on",
+      "aria-label": "Sound",
+    });
+    const reduced = prefersReducedMotion();
+    const moving = motionOn();
+    motionButton.prop("disabled", reduced).attr({
+      "aria-pressed": String(moving),
+      "aria-label": "Animation",
+      title: reduced
+        ? "Animation is off: your computer is set to reduce motion"
+        : moving
+        ? "Animation is on: click to stop it"
+        : "Animation is off: click to turn it on",
+    });
+  };
+  show();
+  const stop = onSettingsChange((now) => {
+    if (!popup[0].isConnected) return stop();
+    show();
+    // Motion switched: draw the tree again, still or moving
+    if (now.motion !== popup.data("drawnMoving")) redraw(popup);
+  });
+  return corner.append(soundButton, motionButton);
+}
+
+/** Draw the current record again as it is, with no effects (motion was switched on or off). */
+function redraw(popup) {
+  const view = popup.data("view");
+  if (!view || busy || !popup.find(".ct-picture").length) return;
+  showRecord(popup, view.record, view.source, { ...view.options, fx: null });
+}
+
+// --- Moments: now and then, while the popup is open, something small happens on the tree -------------------------
+
+const MOMENT_MS = { flying: 6600, surfing: 4000, flurry: 9000, glint: 1000, twinkle: 2300 };
+
+/** One moment on the tree: "santa" (a lap of the sky, or a wave in summer), "glint", "flurry" or "twinkle". */
+function moment(popup, kind) {
+  const svg = popup.find(".ct-picture svg.ct-animated")[0];
+  if (!svg || !motionOn()) return;
+  const summer = Boolean(svg.querySelector(".ct-surfer"));
+  const starIsLit = Boolean(svg.querySelector(".ct-star-lit"));
+  if (!kind) {
+    const kinds = ["santa", "glint", "glint", summer ? "glint" : "flurry"];
+    if (starIsLit) kinds.push("twinkle");
+    kind = kinds[Math.floor(Math.random() * kinds.length)];
+  }
+  if (kind === "glint") {
+    const bulbs = [...svg.querySelectorAll(".ct-bulb")].sort(() => Math.random() - 0.5).slice(0, 6);
+    bulbs.forEach((bulb, i) =>
+      setTimeout(() => {
+        bulb.classList.add("ct-glint-now");
+        setTimeout(() => bulb.classList.remove("ct-glint-now"), MOMENT_MS.glint);
+      }, i * 260)
+    );
+    return;
+  }
+  const className = { santa: summer ? "ct-surfing" : "ct-flying", flurry: "ct-flurry", twinkle: "ct-star-twinkle" }[
+    kind
+  ];
+  if (!className || svg.classList.contains(className)) return;
+  svg.classList.add(className);
+  const ms = MOMENT_MS[className.slice(3)] || MOMENT_MS[kind];
+  setTimeout(() => svg.classList.remove(className), ms);
+}
+
+/** Every minute or so, while the popup is open, a moment. */
+function scheduleMoments(popup, after = 45000 + Math.random() * 30000) {
+  clearTimeout(popup.data("momentTimer"));
+  const timer = setTimeout(() => {
+    if (!popup[0].isConnected) return;
+    if (!busy) moment(popup);
+    scheduleMoments(popup);
+  }, after);
+  popup.data("momentTimer", timer);
 }
 
 // Test mode, for trying the doors on other days: set localStorage wbeChristmasTreeTestDate to a date ("2026-12-10") in
@@ -280,12 +394,16 @@ async function showSource(popup, source) {
   selectSource(popup, source);
   const record = await loadRecord(getUserNumId(), source);
   if (popup.data("source") !== source || busy) return; // something else was chosen meanwhile
-  if (record) showRecord(popup, record, source);
+  if (record) showRecord(popup, record, source, { fx: { kind: "open" } });
   else showIntro(popup, source);
 }
 
-function button(label, title, onClick) {
-  return $(`<button class="small button ct-button"></button>`).text(label).attr("title", title).on("click", onClick);
+/** One of the popup's buttons (christmas_tree.css styles them, the same on every WikiTree page); primary: filled. */
+function button(label, title, onClick, { primary = false } = {}) {
+  return $(`<button type="button" class="ct-button${primary ? " ct-button-primary" : ""}"></button>`)
+    .text(label)
+    .attr("title", title)
+    .on("click", onClick);
 }
 
 function showIntro(popup, source) {
@@ -310,7 +428,9 @@ function showIntro(popup, source) {
         "comes on. Do every door so far, and the star on top shines."
     ),
     size ? $("<p>").text(size) : "",
-    $("<p>").append(button("Light the tree", `Read ${SOURCES[source].your} now`, () => run(popup, "scan", source)))
+    $("<p>").append(
+      button("Light the tree", `Read ${SOURCES[source].your} now`, () => run(popup, "scan", source), { primary: true })
+    )
   );
 }
 
@@ -326,8 +446,16 @@ function showLogin(popup, action, source) {
   );
 }
 
+// WBE's usual shaking tree, while a list is read
+const shakingTree = () =>
+  typeof chrome !== "undefined" && chrome.runtime?.getURL ? chrome.runtime.getURL("images/tree.gif") : "";
+
 function showWorking(popup, text) {
-  body(popup).append($(`<p class="ct-working"></p>`).text(text));
+  const tree = shakingTree();
+  body(popup).append(
+    tree ? $(`<img class="ct-working-tree" alt="">`).attr("src", tree) : "",
+    $(`<p class="ct-working"></p>`).text(text)
+  );
 }
 
 function showError(popup, error, source) {
@@ -337,7 +465,7 @@ function showError(popup, error, source) {
   );
 }
 
-function personItem(person) {
+function personItem(person, { nice = false } = {}) {
   const item = $("<li>");
   item.append(
     $(`<a target="_blank"></a>`)
@@ -345,6 +473,12 @@ function personItem(person) {
       .text(person.LongName || person.Name)
   );
   if (person.years) item.append($("<span class='ct-years'>").text(` (${person.years})`));
+  if (nice) {
+    // On the Nice List: what was put right, not what was wrong
+    const fixed = person.groups.map((key) => GROUP_BY_KEY[key]?.fixed).filter(Boolean);
+    if (fixed.length) item.append($("<span class='ct-fixed'>").text(`: ✓ ${fixed.join(", ")}`));
+    return item;
+  }
   const icons = person.groups.map((key) => GROUP_BY_KEY[key]).filter((group) => group?.scored);
   if (icons.length) {
     item.append(" ", $("<span class='ct-icons'>").text(icons.map((group) => group.icon).join("")));
@@ -358,7 +492,7 @@ function personItem(person) {
 }
 
 /** A collapsed group whose list is only built when it's opened (it can run to thousands). */
-function groupSection(icon, title, meaning, people) {
+function groupSection(icon, title, meaning, people, { nice = false } = {}) {
   const section = $(`<details class="ct-group"><summary></summary></details>`);
   section.find("summary").text(`${icon} ${title} (${people.length.toLocaleString()})`);
   section.append($("<p class='ct-meaning'>").text(meaning));
@@ -368,7 +502,7 @@ function groupSection(icon, title, meaning, people) {
   }
   section.one("toggle", () => {
     const list = $("<ol>");
-    for (const person of sortPeople(people)) list.append(personItem(person));
+    for (const person of sortPeople(people)) list.append(personItem(person, { nice }));
     section.append(list);
   });
   return section;
@@ -376,7 +510,10 @@ function groupSection(icon, title, meaning, people) {
 
 /** The people on one row of the tree who need help, under the tree. */
 function showRow(popup, record, source, key) {
-  const panel = popup.find(".ct-row-people").empty();
+  const panel = popup.find(".ct-row-people");
+  // The same row again (perhaps playing its baubles): leave the list where it is
+  if (panel.data("row") === key && !panel.is(":empty")) return;
+  panel.empty().data("row", key);
   const row = treeRows(record.rows, record.people, source).find((r) => r.key === key);
   if (!row) return;
   const people = record.people.filter((person) => person.row === key && needsHelp(person.groups));
@@ -384,7 +521,7 @@ function showRow(popup, record, source, key) {
     $("<div class='ct-row-heading'>").append(
       $("<strong>").text(rowDescription(row, SOURCES[source].people)),
       " ",
-      button("Close", "Close this list", () => panel.empty())
+      button("Close", "Close this list", () => panel.empty().removeData("row"))
     )
   );
   if (people.length) {
@@ -403,7 +540,7 @@ function doorState(door, number, openCount) {
   return door.done ? "done" : "open";
 }
 
-function doorButton(popup, record, source, number, openCount, todayDoor) {
+function doorButton(popup, record, source, number, openCount, todayDoor, effect) {
   const door = record.doors.find((d) => d.door === number);
   const state = doorState(door, number, openCount);
   const label = $("<span class='ct-door-number'>").text(number);
@@ -428,25 +565,41 @@ function doorButton(popup, record, source, number, openCount, todayDoor) {
     done: `Door ${number}: done`,
   };
   el.attr({ title: titles[state], "aria-label": titles[state] });
-  if (state === "locked") el.prop("disabled", true);
-  else el.on("click", () => !busy && clickDoor(popup, record, source, number));
+  const swinging = effect && (effect.kind === "opened" || effect.kind === "swapped") && effect.door === number;
+  if (swinging && motionOn()) el.addClass("ct-door-opening");
+  // A locked door can still be tried: it rattles. aria-disabled rather than disabled, so the click still comes.
+  if (state === "locked") {
+    el.attr("aria-disabled", "true").on("click", () => tryLockedDoor(popup, el, titles.locked));
+  } else {
+    el.on("click", () => !busy && clickDoor(popup, record, source, number));
+  }
   return el;
 }
 
+/** "No peeking!" */
+function tryLockedDoor(popup, el, opensOn) {
+  sound.doorRattles();
+  if (!motionOn()) return;
+  fx.rattle(el[0]);
+  fx.toast(popup[0], `No peeking! ${opensOn}.`, { near: el[0], ms: 2200 });
+}
+
 async function clickDoor(popup, record, source, number) {
-  if (!record.doors.some((d) => d.door === number)) {
+  const isNew = !record.doors.some((d) => d.door === number);
+  if (isNew) {
     const { doors, door } = openDoor(record.doors, number, record.people, today());
     if (!door) return;
     record = { ...record, doors };
     await saveRecord(getUserNumId(), record, source);
   }
-  showRecord(popup, record, source, { door: number });
+  showRecord(popup, record, source, { door: number, fx: { kind: isNew ? "opened" : "viewed", door: number } });
 }
 
 /** What's behind an opened door, with its buttons. `note` says how a check went. */
-function doorPanel(popup, record, source, number, note) {
+function doorPanel(popup, record, source, number, note, effect) {
   const door = record.doors.find((d) => d.door === number);
   const panel = $("<div class='ct-door-panel' role='region'>").attr("aria-label", `Door ${number}`);
+  if (motionOn() && ["opened", "swapped"].includes(effect?.kind)) panel.addClass("ct-panel-in");
   panel.append($("<h3>").text(number === CHRISTMAS_DOOR ? `Door ${number}: Christmas Day 🎁` : `Door ${number}`));
   if (!door) return panel;
   if (door.job === EMPTY_JOB) {
@@ -484,30 +637,39 @@ function doorPanel(popup, record, source, number, note) {
   const groupText = door.done ? `${group.icon} ${title}` : `${group.icon} ${title}: ${group.meaning}`;
   panel.append($("<p class='ct-door-group'>").text(groupText));
   if (door.done) {
-    panel.append($("<p class='ct-door-thanks'>").text("⭐ Done! A light has come on. Thank you."));
+    panel.append(
+      $("<p class='ct-door-thanks'>").text(
+        "⭐ Done! A light has come on, and there's a present under the tree. Thank you."
+      )
+    );
   } else {
     panel.append($("<p class='ct-door-job'>").append($("<strong>").text("Your job: "), group.job));
-    const actions = $("<p class='ct-actions'>");
+    // The two steps side by side (each a whole button, stacked if the panel is narrow); swapping is a quieter link
+    const actions = $("<p class='ct-actions ct-door-actions'>");
     actions.append(
-      $(`<a class="small button ct-button" target="_blank">Edit the profile</a>`).attr("href", editHref(door.Id)),
-      " ",
+      $(`<a class="ct-button ct-button-primary" target="_blank">Edit the profile</a>`)
+        .attr("href", editHref(door.Id))
+        .attr("title", "Open this profile's edit page in a new tab"),
       button("I've done it: check", "Read this profile again to see if the job is done", () =>
         checkOneDoor(popup, record, source, number)
       )
     );
+    panel.append(actions);
     if (canSwap(door)) {
-      actions.append(
-        " ",
-        button("Pick someone else", "Swap this person for someone else (once for each door)", async () => {
-          if (busy) return;
-          const { doors } = swapDoor(record.doors, number, record.people);
-          const next = { ...record, doors };
-          await saveRecord(getUserNumId(), next, source);
-          showRecord(popup, next, source, { door: number });
-        })
+      panel.append(
+        $("<p class='ct-swap'>").append(
+          $(`<button type="button" class="ct-link-button">↻ Pick someone else</button>`)
+            .attr("title", "Swap this person for someone else (once for each door)")
+            .on("click", async () => {
+              if (busy) return;
+              const { doors } = swapDoor(record.doors, number, record.people);
+              const next = { ...record, doors };
+              await saveRecord(getUserNumId(), next, source);
+              showRecord(popup, next, source, { door: number, fx: { kind: "swapped", door: number } });
+            })
+        )
       );
     }
-    panel.append(actions);
   }
   if (door.swappedFrom != null) panel.append($("<p class='ct-meaning'>").text("Swapped once."));
   if (note) panel.append($("<p class='ct-door-note' role='status'>").text(note));
@@ -533,7 +695,7 @@ async function checkOneDoor(popup, record, source, number) {
   const door = record.doors.find((d) => d.door === number);
   if (busy || !userNumId || !door) return;
   busy = true;
-  popup.find(".ct-door-panel .ct-button").prop("disabled", true);
+  popup.find(".ct-door-panel button").prop("disabled", true);
   try {
     if (!(await isLoggedIntoAPI(userNumId))) {
       showLogin(popup, "recheck", source);
@@ -541,9 +703,11 @@ async function checkOneDoor(popup, record, source, number) {
     }
     // By WikiTree ID: getProfile takes a number as a page Id. Old doors without a Name use getPeople.
     const fresh = door.Name ? await fetchOne(door.Name) : await fetchByIds([door.Id]);
-    const { people } = recheckChristmas(record.people, fresh, today().getFullYear(), source, userNumId);
+    const thisYear = today().getFullYear();
+    const { people } = recheckChristmas(record.people, fresh, thisYear, source, userNumId);
     const doors = checkDoors(record.doors, people, fresh);
-    const next = { ...record, people, doors, checkedAt: Date.now() };
+    const nice = mergeNiceList(record.nice, putRight(record.people, fresh, thisYear, source), people);
+    const next = { ...record, people, doors, nice, checkedAt: Date.now() };
     await saveRecord(userNumId, next, source);
     const done = doors.find((d) => d.door === number)?.done;
     const note = done
@@ -551,7 +715,16 @@ async function checkOneDoor(popup, record, source, number) {
       : !fresh.length
       ? "Couldn't read that profile just now. Try again in a minute."
       : notYetNote(door.job);
-    showRecord(popup, next, source, { door: number, note });
+    const effect = done
+      ? {
+          kind: "done",
+          door: number,
+          row: record.people.find((p) => String(p.Id) === String(door.Id))?.row,
+          starNow: !starLit(record.doors, today()) && starLit(doors, today()),
+          from: Number(summarize(record.rows, record.people).percentLit),
+        }
+      : { kind: "notYet", door: number };
+    showRecord(popup, next, source, { door: number, note, fx: effect });
   } catch (error) {
     console.error("Christmas Tree:", error);
     showRecord(popup, record, source, { door: number, note: `That didn't work: ${error?.message || error}` });
@@ -561,6 +734,7 @@ async function checkOneDoor(popup, record, source, number) {
 }
 
 function doorsSection(popup, record, source, options) {
+  const effect = options.fx;
   const now = today();
   const openCount = openDoorCount(now);
   const todayDoor = now.getMonth() === 11 ? now.getDate() : 0;
@@ -578,62 +752,206 @@ function doorsSection(popup, record, source, options) {
     )
   );
   const grid = $("<div class='ct-door-grid'>");
-  for (const number of DOOR_ORDER) grid.append(doorButton(popup, record, source, number, openCount, todayDoor));
+  for (const number of DOOR_ORDER) {
+    grid.append(doorButton(popup, record, source, number, openCount, todayDoor, effect));
+  }
   section.append(grid);
-  if (options.door) section.append(doorPanel(popup, record, source, options.door, options.note));
+  if (options.door) section.append(doorPanel(popup, record, source, options.door, options.note, effect));
   return section;
 }
 
-/** Saves the tree as a PNG, drawn twice the size for sharp edges. */
-function savePicture(record, source) {
-  const svg = drawTree(treeRows(record.rows, record.people, source), {
-    starLit: starLit(record.doors, today()),
-    summer: summerScene(),
-    noun: SOURCES[source].people,
+/** What a present under the tree says when the mouse is over it: whose door it was, and what was put right. */
+function presentLabel(door) {
+  const name = door.LongName || door.Name;
+  const who = name ? `${name}${door.years ? ` (${door.years})` : ""}` : "";
+  if (door.job === EMPTY_JOB || !who) return `Door ${door.door}: everyone had been helped already`;
+  if (door.job === FOLK_JOB) return `Door ${door.door}: ${who}, a Christmas Day relative`;
+  const fixed = GROUP_BY_KEY[door.job]?.fixed;
+  return `Door ${door.door}: ${who}${fixed ? `, ${fixed}` : ""}. Thank you!`;
+}
+
+/** A present under the tree for each door done: [{ door, label }], in door order. */
+const presentsOf = (record) =>
+  (record.doors || []).filter((door) => door.done).map((door) => ({ door: door.door, label: presentLabel(door) }));
+
+// The scenery pictures behind the tree (drawTree's `art`), in public/images
+const ART_FILES = {
+  winterSky: "winter_sky",
+  winterHorizon: "winter_horizon",
+  sleigh: "sleigh",
+  summerSky: "summer_sky",
+  summerHorizon: "summer_horizon",
+  reindeer: "reindeer",
+};
+
+/** The scenery pictures' URLs, or null outside the extension (the scene is then drawn in code). */
+function artUrls() {
+  if (typeof chrome === "undefined" || !chrome.runtime?.getURL) return null;
+  const url = (name) => chrome.runtime.getURL(`images/christmas_tree_${name}.webp`);
+  return Object.fromEntries(Object.entries(ART_FILES).map(([key, name]) => [key, url(name)]));
+}
+
+const dataUrlOf = (blob) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
   });
-  const image = new Image();
-  const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
-  image.onload = () => {
-    const canvas = document.createElement("canvas");
-    canvas.width = image.width * 2;
-    canvas.height = image.height * 2;
-    canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
-    URL.revokeObjectURL(url);
-    canvas.toBlob((blob) => {
-      if (!blob) return;
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(blob);
-      link.download = `christmas-tree-${source}-${record.season}.png`;
-      document.body.appendChild(link);
-      link.click();
-      setTimeout(() => {
-        link.remove();
-        URL.revokeObjectURL(link.href);
-      }, 30000);
-    }, "image/png");
-  };
-  image.src = url;
+
+let artData = null;
+/** The scenery pictures as data URLs, for Save picture (an SVG drawn as an image loads nothing else); null if not. */
+function artAsData() {
+  const urls = artUrls();
+  if (!urls) return Promise.resolve(null);
+  artData ||= Promise.all(
+    Object.entries(urls).map(async ([key, url]) => {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`${url}: ${response.status}`);
+      return [key, await dataUrlOf(await response.blob())];
+    })
+  )
+    .then(Object.fromEntries)
+    .catch((error) => {
+      console.warn("Christmas Tree: the pictures for Save picture didn't load", error);
+      artData = null; // try again next time
+      return null;
+    });
+  return artData;
+}
+
+/** An SVG string drawn on a canvas twice its size, for sharp edges: resolves to a PNG blob, or null. */
+function pngOf(svg) {
+  return new Promise((resolve) => {
+    const image = new Image();
+    const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+    image.onload = () => {
+      URL.revokeObjectURL(url);
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = image.width * 2;
+        canvas.height = image.height * 2;
+        canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob(resolve, "image/png");
+      } catch (error) {
+        console.warn("Christmas Tree: couldn't draw the picture", error); // e.g. a browser that won't export it
+        resolve(null);
+      }
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(null);
+    };
+    image.src = url;
+  });
+}
+
+/** Saves the tree as a PNG: with the scenery pictures if they can go in, or else with the scene drawn in code. */
+async function savePicture(record, source) {
+  const draw = (art) =>
+    drawTree(treeRows(record.rows, record.people, source), {
+      starLit: starLit(record.doors, today()),
+      summer: summerScene(),
+      noun: SOURCES[source].people,
+      presents: presentsOf(record),
+      art,
+    });
+  const art = await artAsData();
+  const blob = (art && (await pngOf(draw(art)))) || (await pngOf(draw(null)));
+  if (!blob) return;
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = `christmas-tree-${source}-${record.season}.png`;
+  document.body.appendChild(link);
+  link.click();
+  setTimeout(() => {
+    link.remove();
+    URL.revokeObjectURL(link.href);
+  }, 30000);
+}
+
+/** A click on the tree: a lit bauble rings (and sparkles), an unlit one knocks, the rest of the tier rustles. */
+function playTier(popup, tier, target) {
+  const tiers = tier.ownerSVGElement?.querySelectorAll(".ct-tier").length || 1;
+  const index = Number(tier.dataset.tier) || 0;
+  const bauble = target?.closest?.("[data-i]");
+  if (!bauble || !tier.contains(bauble)) {
+    sound.bell(sound.scaleNote(sound.baubleStep(index, tiers, 1)), 0, { gain: 0.12, decay: 0.6, bright: 0.4 });
+    return;
+  }
+  const lit = !bauble.classList.contains("ct-dark");
+  sound.baubleSound(index, tiers, Number(bauble.dataset.i) || 0, lit);
+  if (lit && motionOn()) {
+    const { x, y } = fx.centreOf(popup[0], bauble);
+    fx.burst(popup[0], x, y, { count: 7, spread: 26 });
+  }
+}
+
+/** Clicking the star: Jingle Bells when it's lit; a hint when it isn't. */
+function clickStar(popup, star) {
+  const lit = star.classList.contains("ct-star-lit");
+  if (lit) {
+    sound.jingleBells();
+    if (motionOn()) {
+      const { x, y } = fx.centreOf(popup[0], star);
+      fx.burst(popup[0], x, y, { count: 22, spread: 80 });
+    }
+  } else {
+    sound.notYet();
+    if (motionOn()) fx.toast(popup[0], "The star lights when every door so far is done.", { near: star, ms: 2600 });
+  }
+}
+
+/** Clicking Santa: sleigh bells, and off he goes round the sky (or rides a wave). */
+function clickSanta(popup, santa, event) {
+  sound.sleighBells(0, { shakes: 4, gain: 0.45 });
+  if (!motionOn()) return;
+  const box = popup[0].getBoundingClientRect();
+  fx.burst(popup[0], event.clientX - box.left - popup[0].clientLeft, event.clientY - box.top - popup[0].clientTop, {
+    count: 10,
+    spread: 40,
+    glyphs: ["✦", "❄", "✧"],
+  });
+  fx.toast(popup[0], "Ho ho ho!", { near: santa, ms: 1600 });
+  moment(popup, "santa");
 }
 
 function treeSection(popup, record, source) {
   const rows = treeRows(record.rows, record.people, source);
   const noun = SOURCES[source].people;
   const section = $("<div class='ct-tree'>");
+  const animated = motionOn();
+  popup.data("drawnMoving", settings().motion);
   const picture = $("<div class='ct-picture'>").html(
     drawTree(rows, {
       starLit: starLit(record.doors, today()),
       noun,
       title: `The Christmas Tree of ${SOURCES[source].your}`,
       summer: summerScene(),
+      animated,
+      presents: presentsOf(record),
+      art: artUrls(),
     })
   );
-  picture.on("click", ".ct-tier", function () {
+  picture.on("click", ".ct-tier", function (e) {
+    playTier(popup, this, e.target);
     showRow(popup, record, source, this.dataset.row);
   });
   picture.on("keydown", ".ct-tier", function (e) {
     if (e.key !== "Enter" && e.key !== " ") return;
     e.preventDefault();
+    playTier(popup, this, null);
     showRow(popup, record, source, this.dataset.row);
+  });
+  picture.on("click", ".ct-star", function () {
+    clickStar(popup, this);
+  });
+  picture.on("click", ".ct-santa", function (e) {
+    clickSanta(popup, this, e);
+  });
+  picture.on("click", ".ct-present", function () {
+    sound.run([7, 9, 12], 0, { gap: 0.06, gain: 0.12, decay: 0.7 });
+    clickDoor(popup, record, source, Number(this.dataset.door));
   });
   const list = $("<ul class='ct-rows'>");
   for (const row of rows) {
@@ -651,9 +969,299 @@ function treeSection(popup, record, source) {
   return section.append(picture, list);
 }
 
+// --- Effects: what plays after the popup is drawn (options.fx in showRecord) --------------------------------------
+// { kind: "open" } the lights climb the tree; "lit" (the first scan) a 3-2-1 first; "opened" / "swapped" / "viewed"
+// a door; "done" a door's job done (a light flies from the door to its row); "notYet"; "relit" after a Re-check or
+// rescan. Sound plays whether or not motion is on; the moving parts only with motion.
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** What a scan or Re-check found, as an effect: the first scan of the season, or how many lights came on. */
+function scanEffect(before, after) {
+  if (!before) return { kind: "lit" };
+  const darkIds = (record) =>
+    new Set(record.people.filter((person) => needsHelp(person.groups)).map((person) => String(person.Id)));
+  const now = darkIds(after);
+  const doneBefore = new Set((before.doors || []).filter((door) => door.done).map((door) => door.door));
+  return {
+    kind: "relit",
+    lights: [...darkIds(before)].filter((id) => !now.has(id)).length,
+    presents: (after.doors || []).filter((door) => door.done && !doneBefore.has(door.door)).map((door) => door.door),
+    starNow: !starLit(before.doors || [], today()) && starLit(after.doors || [], today()),
+    from: Number(summarize(before.rows, before.people).percentLit),
+  };
+}
+
+/** The lit baubles on the tree now, by row: { rowKey: Set of bauble numbers }. */
+function litBaublesShown(popup) {
+  const shown = {};
+  popup.find(".ct-picture .ct-tier").each(function () {
+    shown[this.dataset.row] = new Set([...this.querySelectorAll(".ct-lit")].map((light) => light.dataset.i));
+  });
+  return shown;
+}
+
+/** The bulbs lit now that weren't before, lowest on the tree first. */
+function newlyLit(svg, litBefore) {
+  const found = [];
+  for (const tier of svg.querySelectorAll(".ct-tier")) {
+    const before = litBefore[tier.dataset.row];
+    if (!before) continue;
+    for (const light of tier.querySelectorAll(".ct-lit")) {
+      if (!before.has(light.dataset.i)) found.push(light.closest(".ct-bulb") || light);
+    }
+  }
+  return found; // tiers are drawn bottom first
+}
+
+/** The lit bulb in the middle of a row, or null. */
+function middleLit(svg, row) {
+  const tier = row != null ? [...svg.querySelectorAll(".ct-tier")].find((t) => t.dataset.row === String(row)) : null;
+  const lights = tier ? [...tier.querySelectorAll(".ct-bulb")] : [];
+  return lights[Math.floor(lights.length / 2)] || null;
+}
+
+const at = (popup, element) => fx.centreOf(popup[0], element);
+
+/**
+ * The lights coming on, bottom of the tree to the top, then the star: a rising run of bells, and with motion each
+ * bulb switching on in turn. Returns the seconds until it's over.
+ */
+function lightsClimb(svg, moving, { start = 0.1, gap = 0.1, gain = 0.12 } = {}) {
+  if (!svg) return 0;
+  const tiers = [...svg.querySelectorAll(".ct-tier")];
+  const count = tiers.length;
+  for (const tier of tiers) {
+    const order = count - 1 - Number(tier.dataset.tier);
+    const middle = (tier.querySelectorAll("[data-i]").length - 1) / 2;
+    for (const bulb of tier.querySelectorAll(".ct-bulb")) {
+      const delay = start + order * gap + Math.abs(Number(bulb.dataset.i) - middle) * 0.03;
+      bulb.style.setProperty("--ct-on", `${delay.toFixed(2)}s`);
+    }
+  }
+  const starAt = start + count * gap + 0.15;
+  svg.style.setProperty("--ct-star-on", `${starAt.toFixed(2)}s`);
+  if (moving) {
+    svg.classList.add("ct-switching-on");
+    setTimeout(() => svg.classList.remove("ct-switching-on"), (starAt + 1.4) * 1000);
+  }
+  const steps = Array.from({ length: count }, (_, k) => Math.round((k * 9) / Math.max(count - 1, 1)));
+  sound.run(steps, start, { gap, gain });
+  if (svg.querySelector(".ct-star-lit")) sound.bell(sound.scaleNote(12), starAt, { gain: gain * 1.8, decay: 2 });
+  return starAt + 0.8;
+}
+
+/** The star lights: a burst of gold, confetti, Jingle Bells and a message. */
+function starShines(popup, svg, moving) {
+  sound.jingleBells();
+  if (!moving) return;
+  svg.classList.remove("ct-star-waiting");
+  svg.style.setProperty("--ct-star-on", "0s");
+  svg.classList.add("ct-star-burst");
+  const star = svg.querySelector(".ct-star");
+  if (star) {
+    const { x, y } = at(popup, star);
+    fx.burst(popup[0], x, y, { count: 30, spread: 110 });
+  }
+  fx.confetti(popup[0]);
+  fx.toast(popup[0], "🌟 The star is shining! Every door so far is done.", {
+    near: popup.find(".ct-picture")[0],
+    ms: 3600,
+  });
+}
+
+/** Every light on the list is on. */
+function allLit(popup, moving) {
+  sound.jingleBells(0.3);
+  if (!moving) return;
+  fx.confetti(popup[0], { count: 110, duration: 3200 });
+  fx.toast(popup[0], "🎄 Every light is on! Merry Christmas!", { near: popup.find(".ct-picture")[0], ms: 4000 });
+}
+
+function countScore(popup, from, delay = 0, ms = 1000) {
+  const score = popup.find(".ct-score strong")[0];
+  const text = score?.textContent.replace(/% lit$/, "");
+  if (!score || !text || Number.isNaN(Number(from))) return;
+  score.textContent = `${from}% lit`;
+  setTimeout(() => fx.countUp(score, from, Number(text), text, ms), delay * 1000);
+}
+
+/** The first scan of the season: 3, 2, 1, and the tree lights up. */
+async function firstLighting(popup, svg, moving) {
+  const picture = popup.find(".ct-picture")[0];
+  if (!moving || !picture) {
+    sound.sleighBells(0, { shakes: 3, gain: 0.4 });
+    lightsClimb(svg, false, { start: 0.3, gap: 0.14, gain: 0.18 });
+    return;
+  }
+  const step = 0.75;
+  const start = 3 * step + 0.15;
+  const climb = lightsClimb(svg, true, { start, gap: 0.16, gain: 0.18 });
+  countScore(popup, 0, start, climb * 1000 - start * 1000);
+  await fx.countdown(popup[0], picture, (n) => sound.tick(n), { step: step * 1000 });
+  sound.whoosh(0, { length: 0.5, gain: 0.2 });
+  sound.sleighBells(0.05, { shakes: 3, gain: 0.4 });
+  const { x, y } = at(popup, picture);
+  fx.burst(popup[0], x, y, { count: 24, spread: 120 });
+  await wait((climb - start) * 1000);
+  if (!svg.isConnected) return;
+  sound.success();
+  moment(popup, "santa");
+  moment(popup, "flurry");
+}
+
+/** A door's job is done: a light flies from the door to its row on the tree, and the bauble there blooms. */
+const presentFor = (svg, number) => svg?.querySelector(`.ct-present[data-door="${number}"]`);
+
+/**
+ * The presents for these doors drop in under the tree, one after another, from `delay` seconds: each lands with a
+ * soft thump and a bell (the sound plays with motion off too).
+ */
+function dropPresents(svg, numbers, moving, delay = 0) {
+  (numbers || []).forEach((number, i) => {
+    const start = delay + i * 0.2;
+    const lands = start + 0.45; // 60% of the 0.75s drop (christmas_tree.css)
+    sound.knock(lands, { frequency: 110, gain: 0.3 });
+    sound.bell(sound.scaleNote(12 + (i % 5)), lands, { gain: 0.08, decay: 0.6 });
+    const gift = presentFor(svg, number);
+    if (!gift) return;
+    gift.classList.remove("ct-present-waiting");
+    if (!moving) return;
+    gift.style.setProperty("--ct-drop", `${start.toFixed(2)}s`);
+    gift.classList.add("ct-present-drop");
+  });
+}
+
+async function celebrateDone(popup, svg, effect, litBefore, moving) {
+  const door = popup.find(`.ct-door[data-door="${effect.door}"]`)[0];
+  const fresh = svg ? newlyLit(svg, litBefore) : [];
+  const target = fresh[0] || (svg && middleLit(svg, effect.row)) || svg?.querySelector(".ct-star");
+  if (!moving || !door || !target) {
+    sound.success();
+    dropPresents(svg, [effect.door], false, 0.3);
+    if (effect.starNow) setTimeout(() => sound.jingleBells(), 700);
+    return;
+  }
+  fresh.forEach((bulb) => bulb.classList.add("ct-waiting"));
+  presentFor(svg, effect.door)?.classList.add("ct-present-waiting");
+  if (effect.starNow) svg.classList.add("ct-star-waiting");
+  const { x, y } = at(popup, door);
+  fx.burst(popup[0], x, y, { count: 12, spread: 44 });
+  sound.lightFlies(0, 0.9);
+  await fx.flyLight(popup[0], door, target, { duration: 900 });
+  if (!svg.isConnected) return;
+  for (const bulb of fresh.length ? fresh : [target]) {
+    bulb.classList.remove("ct-waiting");
+    bulb.classList.add("ct-bloom");
+  }
+  const landed = at(popup, target);
+  fx.burst(popup[0], landed.x, landed.y, { count: 18, spread: 60 });
+  sound.success();
+  countScore(popup, effect.from, 0, 900);
+  dropPresents(svg, [effect.door], true, 0.35);
+  if (effect.starNow) {
+    await wait(900);
+    if (svg.isConnected) starShines(popup, svg, true);
+  }
+}
+
+/** After a Re-check or rescan: the lights that came on bloom, lowest first, each with a bell. */
+async function celebrateRelit(popup, svg, effect, litBefore, moving) {
+  const picture = popup.find(".ct-picture")[0];
+  if (!effect.lights) {
+    sound.notYet();
+    if (moving) fx.toast(popup[0], "No new lights this time.", { near: picture, ms: 2400 });
+    dropPresents(svg, effect.presents, moving, 0.4);
+    return;
+  }
+  const fresh = svg ? newlyLit(svg, litBefore) : [];
+  sound.sleighBells(0, { shakes: 2, gain: 0.35 });
+  if (moving) {
+    const lights = effect.lights === 1 ? "1 light came on" : `${effect.lights.toLocaleString()} lights came on`;
+    fx.toast(popup[0], `✨ ${lights}!`, { near: picture, ms: 3000 });
+    countScore(popup, effect.from, 0.2, 1200);
+    fresh.forEach((bulb) => bulb.classList.add("ct-waiting"));
+  }
+  const gap = Math.min(0.15, 1.5 / Math.max(fresh.length, 1));
+  fresh.forEach((bulb, i) => {
+    sound.bell(sound.scaleNote(2 + (i % 10)), 0.2 + i * gap, { gain: 0.16 });
+    if (!moving) return;
+    setTimeout(() => {
+      if (!bulb.isConnected) return;
+      bulb.classList.remove("ct-waiting");
+      bulb.classList.add("ct-bloom");
+      const { x, y } = at(popup, bulb);
+      fx.burst(popup[0], x, y, { count: 8, spread: 30 });
+    }, (0.2 + i * gap) * 1000);
+  });
+  if (!fresh.length) sound.success(0.2);
+  dropPresents(svg, effect.presents, moving, 0.4 + fresh.length * gap);
+  if (effect.starNow) {
+    if (moving) svg?.classList.add("ct-star-waiting");
+    await wait((0.6 + fresh.length * gap) * 1000);
+    if (svg?.isConnected) starShines(popup, svg, moving);
+  }
+}
+
+/** Plays an effect on the popup as just drawn. */
+function play(popup, effect, litBefore) {
+  const svg = popup.find(".ct-picture svg")[0];
+  const moving = motionOn() && Boolean(svg?.classList.contains("ct-animated"));
+  const view = popup.data("view");
+  const everyLightOn = view && !summarize(view.record.rows, view.record.people).dark;
+  switch (effect.kind) {
+    case "open": {
+      sound.sleighBells(0, { gain: 0.25 });
+      const climb = lightsClimb(svg, moving, { start: 0.15, gap: 0.09, gain: 0.1 });
+      if (moving) setTimeout(() => moment(popup, "santa"), climb * 1000);
+      return;
+    }
+    case "lit":
+      return firstLighting(popup, svg, moving);
+    case "opened": {
+      sound.doorOpens();
+      const door = popup.find(`.ct-door[data-door="${effect.door}"]`)[0];
+      if (moving && door) {
+        setTimeout(() => {
+          if (!door.isConnected) return;
+          const { x, y } = at(popup, door);
+          fx.burst(popup[0], x, y, { count: 14, spread: 50 });
+        }, 550);
+      }
+      if (effect.door === CHRISTMAS_DOOR) {
+        sound.jingleBells(0.7);
+        if (moving) setTimeout(() => fx.confetti(popup[0]), 700);
+      }
+      // A door done as it opens (Christmas Day's present, a Christmas folk relative) puts its present straight under
+      if (view?.record.doors.find((d) => d.door === effect.door)?.done) dropPresents(svg, [effect.door], moving, 0.6);
+      return;
+    }
+    case "swapped":
+      return sound.shuffle();
+    case "viewed":
+      return sound.bell(sound.scaleNote(10), 0, { gain: 0.08, decay: 0.5 });
+    case "notYet":
+      sound.notYet();
+      if (moving) fx.shake(popup.find(".ct-door-panel")[0]);
+      return;
+    case "done":
+      return celebrateDone(popup, svg, effect, litBefore, moving).then(() => {
+        if (everyLightOn && !effect.starNow) allLit(popup, moving);
+      });
+    case "relit":
+      return celebrateRelit(popup, svg, effect, litBefore, moving).then(() => {
+        if (everyLightOn && effect.lights && !effect.starNow) allLit(popup, moving);
+      });
+    default:
+  }
+}
+
 function showRecord(popup, record, source, options = {}) {
   const { label, people: noun, rescan } = SOURCES[source];
   const { dark, total, percentLit } = summarize(record.rows, record.people);
+  const litBefore = litBaublesShown(popup);
+  fx.clearEffects(popup[0]);
+  popup.data("view", { record, source, options: { door: options.door, note: options.note } });
   const container = body(popup);
 
   let status = `Scanned ${timeAgo(record.scannedAt)}: ${total.toLocaleString()} ${noun}.`;
@@ -680,6 +1288,14 @@ function showRecord(popup, record, source, options = {}) {
     score.text(`Every light is on. ${label} is 100% lit!`);
   }
   container.append(score);
+  const nice = record.nice || [];
+  if (nice.length) {
+    container.append(
+      $("<p class='ct-nice-line'>").text(
+        `🎅 ${nice.length.toLocaleString()} on Santa's Nice List: put right this season. Thank you!`
+      )
+    );
+  }
 
   const actions = $("<p class='ct-actions'>");
   const recheck = button("Re-check", "Look again at just the profiles that need help, to see which are now lit", () =>
@@ -688,9 +1304,7 @@ function showRecord(popup, record, source, options = {}) {
   if (!record.people.length) recheck.prop("disabled", true);
   actions.append(
     recheck,
-    " ",
     button("Full rescan", rescan, () => run(popup, "scan", source)),
-    " ",
     button("Save picture", "Save the tree as a picture (PNG), to share", () => savePicture(record, source))
   );
   container.append(actions);
@@ -700,6 +1314,15 @@ function showRecord(popup, record, source, options = {}) {
     $("<div class='ct-row-people'>")
   );
 
+  container.append(
+    groupSection(
+      "🎅",
+      "Santa's Nice List",
+      "Profiles put right this season, by you or anyone else: each one that needed help and doesn't now.",
+      nice,
+      { nice: true }
+    )
+  );
   const keys = groupsFor(source);
   for (const group of GROUPS.filter(({ key }) => keys.includes(key))) {
     const people = record.people.filter((person) => person.groups.includes(group.key));
@@ -707,6 +1330,7 @@ function showRecord(popup, record, source, options = {}) {
     container.append(groupSection(group.icon, group.title, meaning, people));
   }
   if (options.door) container.find(".ct-door-panel")[0]?.scrollIntoView({ block: "nearest" });
+  if (options.fx) play(popup, options.fx, litBefore);
 }
 
 /** "scan" reads the whole list ("cc7" or "watchlist"); "recheck" reads just the kept profiles. */
@@ -731,7 +1355,13 @@ async function run(popup, action, source) {
       showWorking(popup, `Checking on ${before.people.length.toLocaleString()} ${SOURCES[source].people}…`);
       const fresh = await fetchByIds(before.people.map((person) => person.Id));
       const { people } = recheckChristmas(before.people, fresh, thisYear, source, userNumId);
-      record = { ...before, people, doors: checkDoors(before.doors || [], people, fresh), checkedAt: now };
+      record = {
+        ...before,
+        people,
+        doors: checkDoors(before.doors || [], people, fresh),
+        nice: mergeNiceList(before.nice, putRight(before.people, fresh, thisYear, source), people),
+        checkedAt: now,
+      };
     } else {
       const cc7Total = source === "cc7" ? getCC7Total() : null;
       const { gathering } = SOURCES[source];
@@ -754,10 +1384,11 @@ async function run(popup, action, source) {
         rows,
         people,
         doors: checkDoors(before?.doors || [], people, read),
+        nice: mergeNiceList(before?.nice, putRight(before?.people, read, thisYear, source), people),
       };
     }
     await saveRecord(userNumId, record, source);
-    showRecord(popup, record, source);
+    showRecord(popup, record, source, { fx: scanEffect(before, record) });
   } catch (error) {
     console.error("Christmas Tree:", error);
     showError(popup, error, source);
@@ -771,6 +1402,8 @@ async function run(popup, action, source) {
 async function openChristmasTree(action, source = lastSource()) {
   const userNumId = getUserNumId();
   if (!userNumId) return;
+  watchSettings();
+  await loadSettings();
   let popup = $(`#${POPUP_ID}`);
   if (popup.length) {
     popup.trigger("click"); // the click handler for .wbe-popup brings it to the front

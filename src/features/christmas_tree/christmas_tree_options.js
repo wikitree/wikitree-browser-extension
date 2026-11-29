@@ -1,4 +1,4 @@
-import { registerFeature } from "../../core/options/options_registry";
+import { OptionType, registerFeature } from "../../core/options/options_registry";
 import { isMainDomain } from "../../core/pageType.js";
 
 // Here all year; it switches itself off once each 7 January (Orthodox Christmas) is over (see christmas_tree_season.js)
@@ -15,4 +15,21 @@ registerFeature({
   contributors: [],
   defaultValue: false,
   pages: [isMainDomain],
+  // The popup's bottom-right buttons change these too (christmas_tree_settings.js)
+  options: [
+    {
+      id: "sound",
+      label: "Sound: bells, sleigh bells and a jingle when the star lights",
+      type: OptionType.CHECKBOX,
+      defaultValue: true,
+    },
+    {
+      id: "motion",
+      label:
+        "Animation: doors that swing open, lights that fly to the tree, and now and then a snow flurry or Santa " +
+        "passing (always off if your computer is set to reduce motion)",
+      type: OptionType.CHECKBOX,
+      defaultValue: true,
+    },
+  ],
 });

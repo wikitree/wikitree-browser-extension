@@ -2,6 +2,9 @@
 // christmas_tree_data.js) is one tier, top of the tree first, with a row of baubles: lit ones for people in good shape,
 // dark ones for those who need help. The star on top lights when the Advent doors so far are all done. Plain shapes
 // only (no fonts or emoji), so the same SVG can be drawn onto a canvas for "Save picture". No page code here.
+// With `animated`, the on-screen tree also gets the pieces for its occasional moments (christmas_tree.css): snow for a
+// flurry, a glint on each lit bauble, rays behind a lit star, and Santa in a group that can fly or surf. None of them
+// move until the popup adds a class for a moment; "Save picture" uses the still drawing.
 import { litBaubles } from "./christmas_tree_data";
 
 export const WIDTH = 360;
@@ -9,7 +12,7 @@ const ROW_HEIGHT = 46;
 const TOP = 52; // room for the star
 const TRUNK = 26;
 const BOTTOM = 14;
-const BEACH = 58; // extra room at the bottom for the summer scene's beach
+const BEACH = 82; // extra room at the bottom for the summer scene's beach (the umbrella stays clear of the presents)
 const MIN_TIER = 70;
 const MAX_TIER = WIDTH - 36;
 const BAUBLE_GAP = 22;
@@ -47,6 +50,61 @@ function starPoints(cx, cy, outer, inner) {
     points.push(`${round(cx + r * Math.cos(angle))},${round(cy + r * Math.sin(angle))}`);
   }
   return points.join(" ");
+}
+
+/** A number from 0 to 1 that's the same for the same (i, salt) every time: a fixed scatter. */
+function scatter(i, salt = 0) {
+  const x = Math.sin(i * 12.9898 + salt * 78.233) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+const seconds = (n) => `${round(n)}s`;
+
+/**
+ * A flurry of snow, for the animated tree: flakes wait above the picture, and in a flurry each falls once past the
+ * bottom (--ct-h, set on the svg), starting a little after the one before. `front` flakes are larger and drawn over
+ * the tree.
+ */
+function fallingSnow(count, salt, front = false) {
+  const flakes = [];
+  for (let i = 0; i < count; i++) {
+    const x = round(scatter(i, salt) * WIDTH);
+    const r = round((front ? 1.6 : 0.9) + scatter(i, salt + 1) * (front ? 1.4 : 1.2));
+    const duration = (front ? 4 : 5) + scatter(i, salt + 2) * 4;
+    const delay = scatter(i, salt + 3) * 4;
+    const drift = round((scatter(i, salt + 4) - 0.5) * 50);
+    const opacity = round((front ? 0.55 : 0.7) + scatter(i, salt + 5) * 0.3);
+    flakes.push(
+      `<circle class="ct-flake" cx="${x}" cy="-6" r="${r}" fill="#ffffff" opacity="${opacity}" ` +
+        `style="--ct-dur:${seconds(duration)};--ct-d:${seconds(delay)};--ct-dx:${drift}px"/>`
+    );
+  }
+  return `<g class="ct-snowfall${front ? " ct-snowfall-front" : ""}" aria-hidden="true">${flakes.join("")}</g>`;
+}
+
+/** A four-pointed glint for a lit bauble at (x, y), hidden until a moment makes it flash (christmas_tree.css). */
+function glint(x, y) {
+  const s = 4.6;
+  const n = 0.9;
+  const d =
+    `M${round(x)} ${round(y - s)} L${round(x + n)} ${round(y - n)} L${round(x + s)} ${round(y)} ` +
+    `L${round(x + n)} ${round(y + n)} L${round(x)} ${round(y + s)} L${round(x - n)} ${round(y + n)} ` +
+    `L${round(x - s)} ${round(y)} L${round(x - n)} ${round(y - n)} Z`;
+  return `<path class="ct-glint" d="${d}" fill="#ffffff"/>`;
+}
+
+/** Long soft rays behind a lit star, for the animated tree: they spread out when the star lights. */
+function starRays(cx, cy) {
+  const rays = [];
+  for (let i = 0; i < 12; i++) {
+    const angle = (i * Math.PI) / 6;
+    const length = i % 2 ? 30 : 44;
+    const tip = `${round(cx + length * Math.cos(angle))},${round(cy + length * Math.sin(angle))}`;
+    const side = (offset) =>
+      `${round(cx + 4 * Math.cos(angle + offset))},${round(cy + 4 * Math.sin(angle + offset))}`;
+    rays.push(`<polygon points="${side(Math.PI / 2)} ${tip} ${side(-Math.PI / 2)}"/>`);
+  }
+  return `<g class="ct-star-rays" fill="#fff3c4" opacity="0.45" aria-hidden="true">${rays.join("")}</g>`;
 }
 
 // A scatter of snow, the same every time
@@ -284,21 +342,85 @@ function sun(x, y) {
     rays.push(`M${from(19)} L${from(25)}`);
   }
   return (
-    `<path d="${rays.join(" ")}" stroke="#ffb703" stroke-width="2.5" stroke-linecap="round"/>` +
+    `<g class="ct-sun-rays"><path d="${rays.join(" ")}" stroke="#ffb703" stroke-width="2.5" stroke-linecap="round"/></g>` +
     `<circle cx="${x}" cy="${y}" r="15" fill="#ffd166" filter="url(#ct-glow)"/>`
+  );
+}
+
+// The beach, the same sand as the summer horizon picture's
+const SAND = "#f6d79d";
+
+// The scenery pictures (public/images/christmas_tree_*.webp, made at twice the size they're drawn): their URLs come in
+// as drawTree's `art`. Without them, the scene is drawn in code.
+const SKY_HEIGHT = 540; // a sky, drawn 360 wide; the top of it shows, however tall the tree
+const WINTER_HORIZON = 62; // the hills and cottages, 360 wide; their snowy bottom edge meets the snow
+const SUMMER_HORIZON = 76; // the sea, 360 wide; the sand starts 57 down, where it meets the beach
+const SUMMER_SAND_TOP = 57;
+
+/** A picture: an <image> of `href`, its top left at (x, y). */
+function picture(href, x, y, width, height, extra = "") {
+  return (
+    `<image href="${escapeXml(href)}" x="${round(x)}" y="${round(y)}" width="${round(width)}" ` +
+    `height="${round(height)}"${extra}/>`
   );
 }
 
 /** A present: a box of `fill` with a ribbon and bow of `ribbon`. */
 function present(x, y, width, height, fill, ribbon) {
-  const mid = x + width / 2;
+  const mid = round(x + width / 2);
   return (
     `<rect x="${x}" y="${y}" width="${width}" height="${height}" rx="2" fill="${fill}" stroke="rgba(0,0,0,0.15)"/>` +
     `<rect x="${mid - 2}" y="${y}" width="4" height="${height}" fill="${ribbon}"/>` +
-    `<rect x="${x}" y="${y + height / 2 - 2}" width="${width}" height="4" fill="${ribbon}"/>` +
+    `<rect x="${x}" y="${round(y + height / 2 - 2)}" width="${width}" height="4" fill="${ribbon}"/>` +
     `<ellipse cx="${mid - 4}" cy="${y - 2}" rx="4.5" ry="3" fill="${ribbon}"/>` +
     `<ellipse cx="${mid + 4}" cy="${y - 2}" rx="4.5" ry="3" fill="${ribbon}"/>`
   );
+}
+
+// Wrapping paper: [box, ribbon]
+const WRAPPING = [
+  ["#c8283a", "#ffffff"],
+  ["#1f7a43", "#ffd166"],
+  ["#ffffff", "#c8283a"],
+  ["#2f6fbf", "#ffffff"],
+  ["#ffd166", "#c8283a"],
+  ["#7b3fa0", "#ffd166"],
+  ["#ffffff", "#1f7a43"],
+];
+
+/**
+ * Where the presents go, in the order they arrive: from the trunk outwards on alternate sides, a front one and then
+ * one behind. `dx` is from the tree's middle; row 0 is the front row. Door 25's present has its own place.
+ */
+const PILE = [];
+for (let k = 0; k < 6; k++) {
+  for (const side of [-1, 1]) PILE.push({ dx: side * (24 + k * 25), row: 0 });
+  for (const side of [-1, 1]) PILE.push({ dx: side * (37 + k * 25), row: 1 });
+}
+
+/**
+ * The presents under the tree, one for each door done: presents is [{ door, label }], in door order. They pile up
+ * from the trunk outwards; Christmas Day's is the big gold one in front of the trunk. Each is a group with data-door
+ * and the label as its tooltip, for the popup to make clickable. `base` is the bottom of the lowest tier.
+ */
+export function presentPile(presents, cx, base) {
+  const rows = [[], [], []]; // behind, in front, and the big one (drawn in that order)
+  let slot = 0;
+  for (const { door, label } of presents || []) {
+    const big = door === 25;
+    const place = big ? { dx: 0, row: 2 } : PILE[slot++];
+    if (!place) continue;
+    const width = big ? 30 : round(15 + scatter(door, 7) * 9);
+    const height = big ? 20 : round(11 + scatter(door, 8) * 7 - place.row * 2);
+    const bottom = base + (big ? 35 : place.row ? 21 : 32);
+    const [fill, ribbon] = big ? ["#ffd166", "#c8283a"] : WRAPPING[(door * 3) % WRAPPING.length];
+    rows[big ? 2 : place.row ? 0 : 1].push(
+      `<g class="ct-present" data-door="${door}"><title>${escapeXml(label)}</title>` +
+        present(round(cx + place.dx - width / 2), bottom - height, width, height, fill, ribbon) +
+        `</g>`
+    );
+  }
+  return rows.flat().join("");
 }
 
 /** "412 relatives, 37 need help" */
@@ -310,17 +432,34 @@ export function rowDescription(row, noun = "people") {
 
 /**
  * The tree as an SVG string. rows: treeRows(...); starLit: whether the star shines; noun: "relatives" or "profiles"
- * (for the tooltips); summer: a southern-hemisphere Christmas (sun, sand and a surfing Santa as well as the reindeer, not snow).
+ * (for the tooltips); summer: a southern-hemisphere Christmas (sun, sand and a surfing Santa as well as the reindeer, not snow);
+ * presents: [{ door, label }] for the doors done, one present each (presentPile); art: the scenery pictures' URLs,
+ * { winterSky, winterHorizon, sleigh, summerSky, summerHorizon, reindeer } (without them, it's all drawn in code).
  * Each tier is a focusable group with data-row, for the popup to make clickable.
  */
-export function drawTree(rows, { starLit = false, noun = "people", title = "Christmas Tree", summer = false } = {}) {
+export function drawTree(
+  rows,
+  {
+    starLit = false,
+    noun = "people",
+    title = "Christmas Tree",
+    summer = false,
+    animated = false,
+    presents = [],
+    art = null,
+  } = {}
+) {
   const count = rows.length;
   const height = TOP + Math.max(count, 1) * ROW_HEIGHT + TRUNK + BOTTOM + (summer ? BEACH : 0);
   const cx = WIDTH / 2;
+  const lastBase = TOP + count * ROW_HEIGHT + 4; // the bottom of the lowest tier
+  const sandTop = lastBase + 16;
   const parts = [];
   parts.push(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${WIDTH} ${height}" width="${WIDTH}" height="${height}" ` +
-      `role="img" aria-label="${escapeXml(title)}">`,
+      `role="img" aria-label="${escapeXml(title)}"` +
+      (animated ? ` class="ct-animated" style="--ct-h:${height + 12}px"` : "") +
+      `>`,
     `<title>${escapeXml(title)}</title>`,
     `<defs><filter id="ct-glow" x="-100%" y="-100%" width="300%" height="300%">` +
       `<feGaussianBlur stdDeviation="2.6" result="blur"/><feMerge><feMergeNode in="blur"/>` +
@@ -330,30 +469,49 @@ export function drawTree(rows, { starLit = false, noun = "people", title = "Chri
         ? `<stop offset="0" stop-color="#4fb3ea"/><stop offset="1" stop-color="#fff1c9"/>`
         : `<stop offset="0" stop-color="#26346a"/><stop offset="0.6" stop-color="#4a5d9c"/>` +
           `<stop offset="1" stop-color="#9a8fc0"/>`) +
-      `</linearGradient></defs>`,
+      `</linearGradient>` +
+      (art ? `<clipPath id="ct-frame"><rect width="${WIDTH}" height="${height}" rx="10"/></clipPath>` : "") +
+      `</defs>`,
+    // The gradient shows until a sky picture has loaded
     `<rect width="${WIDTH}" height="${height}" rx="10" fill="url(#ct-sky)"/>`
   );
+  if (art) {
+    // The moon or sun is in the sky picture, top right, and the hills or the sea meet the ground just below the tree
+    const sky = summer ? art.summerSky : art.winterSky;
+    const fit = ` preserveAspectRatio="xMidYMin slice" clip-path="url(#ct-frame)"`;
+    parts.push(picture(sky, 0, 0, WIDTH, Math.max(height, SKY_HEIGHT), fit));
+    parts.push(
+      summer
+        ? picture(art.summerHorizon, 0, sandTop - SUMMER_SAND_TOP - 3, WIDTH, SUMMER_HORIZON)
+        : picture(art.winterHorizon, 0, lastBase + 20 - WINTER_HORIZON, WIDTH, WINTER_HORIZON)
+    );
+  }
   // Summer: Santa goes surfing while the reindeer have the day off. Winter: an evening sky, with the sleigh out.
-  if (summer) parts.push(sun(WIDTH - 34, 34), surfingSanta(4, 16, 1.15));
-  else parts.push(snow(height), moon(WIDTH - 40, 38), sleighTeam(4, 20, 1.2));
+  // The groups around Santa are what the animated tree moves (christmas_tree.css), and what a click on him finds
+  if (summer) {
+    parts.push(
+      art ? "" : `<g class="ct-sun">${sun(WIDTH - 34, 34)}</g>`,
+      `<g class="ct-santa ct-surfer">${surfingSanta(4, 16, 1.15)}</g>`
+    );
+  } else {
+    parts.push(
+      snow(height),
+      animated ? fallingSnow(26, 1) : "",
+      art ? "" : moon(WIDTH - 40, 38),
+      `<g class="ct-santa ct-sleigh">` +
+        (art ? picture(art.sleigh, 2, 14, 156, 64.4, ` aria-hidden="true"`) : sleighTeam(4, 20, 1.2)) +
+        `</g>`
+    );
+  }
   parts.push(
     `<ellipse cx="${WIDTH / 2}" cy="${height - 2}" rx="${WIDTH * 0.75}" ry="${BOTTOM + 10}" ` +
-      `fill="${summer ? "#f3d9a4" : "#ffffff"}"/>` +
-      (summer
-        ? `<rect x="0" y="${TOP + count * ROW_HEIGHT + 20}" width="${WIDTH}" height="${height}" fill="#f3d9a4"/>`
-        : "")
+      `fill="${summer ? SAND : "#ffffff"}"/>` +
+      (summer ? `<rect x="0" y="${sandTop}" width="${WIDTH}" height="${height}" fill="${SAND}"/>` : "")
   );
 
-  const lastBase = TOP + count * ROW_HEIGHT + 4;
   parts.push(`<rect x="${cx - 15}" y="${lastBase - 2}" width="30" height="${TRUNK}" fill="#6b4226"/>`);
-  // Presents under the tree, in front of the trunk's sides
-  const giftY = lastBase + 4;
-  parts.push(
-    present(cx - 62, giftY, 26, 18, "#c8283a", "#ffffff"),
-    present(cx - 32, giftY + 6, 18, 12, "#ffffff", "#c8283a"),
-    present(cx + 20, giftY + 2, 24, 16, "#1f7a43", "#ffd166"),
-    present(cx + 48, giftY + 7, 16, 11, "#ffffff", "#1f7a43")
-  );
+  // A present under the tree for each door done
+  parts.push(presentPile(presents, cx, lastBase));
 
   // Bottom tier first, so each tier above overlaps the one below
   for (let index = count - 1; index >= 0; index--) {
@@ -363,9 +521,8 @@ export function drawTree(rows, { starLit = false, noun = "people", title = "Chri
     const apexY = baseY - ROW_HEIGHT * 1.6;
     const label = rowDescription(row, noun);
     parts.push(
-      `<g class="ct-tier" data-row="${escapeXml(row.key)}" tabindex="0" role="button" aria-label="${escapeXml(
-        label
-      )}">`,
+      `<g class="ct-tier" data-row="${escapeXml(row.key)}" data-tier="${index}" tabindex="0" role="button" ` +
+        `aria-label="${escapeXml(label)}">`,
       `<title>${escapeXml(label)}</title>`,
       `<polygon points="${cx},${round(apexY)} ${round(cx - width / 2)},${baseY} ${round(cx + width / 2)},${baseY}" ` +
         `fill="${index % 2 ? "#1d6b3c" : "#22783f"}" stroke="#134d2a" stroke-width="1.5" stroke-linejoin="round"/>`
@@ -378,13 +535,27 @@ export function drawTree(rows, { starLit = false, noun = "people", title = "Chri
       const x = baubles === 1 ? cx : cx - spread / 2 + (spread * i) / (baubles - 1);
       if (pattern[i]) {
         const colour = LIT_COLOURS[(i + index * 2) % LIT_COLOURS.length];
-        parts.push(
-          `<circle class="ct-lit" cx="${round(x)}" cy="${y}" r="${BAUBLE_R}" fill="${colour}" filter="url(#ct-glow)"/>`,
-          `<circle cx="${round(x - 2)}" cy="${y - 2}" r="1.8" fill="#ffffff" opacity="0.7"/>`
-        );
+        const bulb = [
+          `<circle class="ct-lit" data-i="${i}" cx="${round(x)}" cy="${y}" r="${BAUBLE_R}" fill="${colour}" ` +
+            `filter="url(#ct-glow)"/>`,
+          `<circle class="ct-shine" cx="${round(x - 2)}" cy="${y - 2}" r="1.8" fill="#ffffff" opacity="0.7"/>`,
+        ];
+        if (animated) {
+          // Unlit glass under the light, seen while the lights come on
+          const glass = `<circle cx="${round(x)}" cy="${y}" r="${BAUBLE_R - 0.4}" fill="${DARK_FILL}"/>`;
+          parts.push(
+            `<g class="ct-bulb" data-i="${i}">`,
+            glass,
+            ...bulb,
+            glint(x + 3, y - 3),
+            `</g>`
+          );
+        } else {
+          parts.push(...bulb);
+        }
       } else {
         parts.push(
-          `<circle class="ct-dark" cx="${round(x)}" cy="${y}" r="${BAUBLE_R}" fill="${DARK_FILL}" ` +
+          `<circle class="ct-dark" data-i="${i}" cx="${round(x)}" cy="${y}" r="${BAUBLE_R}" fill="${DARK_FILL}" ` +
             `stroke="${DARK_STROKE}" stroke-width="1"/>`
         );
       }
@@ -393,9 +564,19 @@ export function drawTree(rows, { starLit = false, noun = "people", title = "Chri
   }
 
   // The reindeer's day off, in the shade on the beach, in front of the tree
-  if (summer) parts.push(beachUmbrella(58, height - 6), restingReindeer(18, height - 50, 0.9));
+  if (summer) {
+    parts.push(
+      art
+        ? picture(art.reindeer, 8, height - 86, 100, 83, ` aria-hidden="true"`)
+        : beachUmbrella(58, height - 6) + restingReindeer(18, height - 50, 0.9)
+    );
+  }
+
+  // A little of the flurry falls in front of the tree
+  if (animated && !summer) parts.push(fallingSnow(9, 2, true));
 
   const star = starPoints(cx, 30, 17, 7.5);
+  if (animated && starLit) parts.push(starRays(cx, 30));
   parts.push(
     starLit
       ? `<polygon class="ct-star ct-star-lit" points="${star}" fill="#ffd166" stroke="#fff3c4" stroke-width="1" ` +

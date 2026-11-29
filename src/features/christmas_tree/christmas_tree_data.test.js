@@ -5,6 +5,8 @@ import {
   christmasGroups,
   groupsFor,
   litBaubles,
+  mergeNiceList,
+  putRight,
   recheckChristmas,
   rowLabel,
   rowOf,
@@ -178,5 +180,48 @@ describe("litBaubles", () => {
     expect(litBaubles(100, 100, 10)).toBe(10);
     expect(litBaubles(0, 100, 10)).toBe(0);
     expect(litBaubles(0, 0, 10)).toBe(0);
+  });
+});
+
+describe("Santa's Nice List", () => {
+  const before = [
+    { Id: 2, Name: "B-2", LongName: "Bea Brown", years: "1900–1980", groups: ["headless"], row: "2", Degrees: 2 },
+    { Id: 3, Name: "C-3", groups: ["christmas"], row: "2", Degrees: 2 }, // never needed help
+    { Id: 4, Name: "D-4", groups: ["skeleton", "headless"], row: "3", Degrees: 3 },
+    { Id: 5, Name: "E-5", groups: ["headless"], row: "3", Degrees: 3 }, // not read again
+  ];
+
+  test("put right: needed help before, read again, and doesn't now; with what was put right and their row", () => {
+    const fresh = [
+      person({ Id: 2, Name: "B-2", LongName: "Bea Browne", Meta: undefined }), // parents added (and renamed)
+      person({ Id: 3, Name: "C-3", BirthDate: "1890-12-25" }),
+      person({ Id: 4, Name: "D-4", Templates: [{ name: "Unsourced" }] }), // a parent added, but still unsourced
+    ];
+    expect(putRight(before, fresh, YEAR, "cc7")).toEqual([
+      { Id: 2, Name: "B-2", LongName: "Bea Browne", years: "1950–2010", Degrees: 2, groups: ["headless"], row: "2" },
+    ]);
+    expect(putRight(before, [], YEAR, "cc7")).toEqual([]);
+    expect(putRight(undefined, undefined, YEAR, "cc7")).toEqual([]);
+  });
+
+  test("a merged-away profile counts once it's put right, under the profile it was merged into", () => {
+    const fresh = [person({ Id: 50, Name: "E-50", redirectedFrom: 5 })];
+    expect(putRight(before, fresh, YEAR, "cc7").map((p) => [p.Id, p.groups])).toEqual([[50, ["headless"]]]);
+  });
+
+  test("merge: old and new once each; anyone who needs help again leaves the list", () => {
+    const old = [
+      { Id: 2, Name: "B-2", groups: ["headless"] },
+      { Id: 7, Name: "G-7", groups: ["ghost"] },
+    ];
+    const right = [
+      { Id: 2, Name: "B-2", groups: ["headless"] },
+      { Id: 8, Name: "H-8", groups: ["undead"] },
+    ];
+    const people = [{ Id: 7, groups: ["skeleton"] }];
+    expect(mergeNiceList(old, right, people).map((p) => p.Id)).toEqual([2, 8]);
+    expect(mergeNiceList(undefined, right, []).map((p) => p.Id)).toEqual([2, 8]);
+    // Christmas folk only don't need help, so they stay on
+    expect(mergeNiceList(old, [], [{ Id: 7, groups: ["christmas"] }]).map((p) => p.Id)).toEqual([2, 7]);
   });
 });
