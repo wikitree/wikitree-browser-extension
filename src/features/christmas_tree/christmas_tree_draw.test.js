@@ -51,7 +51,7 @@ describe("drawTree", () => {
   });
 });
 
-test("a summer Christmas south of the equator: sun, sand, a surfing Santa and the reindeer resting; at home, an evening sleigh ride", () => {
+test("Christmas Eve night in both: the sleigh and the moon over snow at home, over a beach south of the equator", () => {
   expect(isSummerChristmas("Australia/Sydney")).toBe(true);
   expect(isSummerChristmas("Australia/Perth")).toBe(true);
   expect(isSummerChristmas("Pacific/Auckland")).toBe(true);
@@ -68,12 +68,15 @@ test("a summer Christmas south of the equator: sun, sand, a surfing Santa and th
   const rows = [row(1, 4, 1)];
   const summer = drawTree(rows, { summer: true });
   const winter = drawTree(rows);
-  expect(summer).toContain("#f6d79d"); // sand
-  expect(summer).toContain('fill="#8b5a2b"'); // the reindeer, on their day off
-  expect(winter).toContain('fill="#8b5a2b"'); // the reindeer, pulling the sleigh
-  expect(winter).toContain('fill="#fff6d5"'); // the moon: they fly in the evening
-  expect(summer).not.toContain('fill="#fff6d5"');
-  expect(winter).not.toContain("#f6d79d");
+  expect(summer).toContain("#ccb48c"); // moonlit sand
+  expect(winter).not.toContain("#ccb48c");
+  for (const scene of [summer, winter]) {
+    expect(scene).toContain('fill="#8b5a2b"'); // the reindeer, pulling the sleigh
+    expect(scene).toContain('fill="#fff6d5"'); // the moon: they fly at night
+    expect(scene).toContain("ct-santa ct-sleigh");
+  }
+  // The same height: no extra beach at the bottom
+  expect(summer.match(/height="(\d+)"/)[1]).toBe(winter.match(/height="(\d+)"/)[1]);
   expect(count(summer, "ct-lit") + count(summer, "ct-dark")).toBe(count(winter, "ct-lit") + count(winter, "ct-dark"));
 });
 
@@ -102,7 +105,7 @@ test("animated: falling snow, glints and star rays on screen; the still drawing 
   expect(drawTree(rows, { animated: true, summer: true })).not.toContain("ct-flake");
   // Santa is findable for a click in both scenes
   expect(moving).toContain("ct-santa ct-sleigh");
-  expect(drawTree(rows, { summer: true })).toContain("ct-santa ct-surfer");
+  expect(drawTree(rows, { summer: true })).toContain("ct-santa ct-sleigh");
 });
 
 test("presents: one under the tree for each door done, clickable, with its label; Christmas Day's is the big one", () => {
@@ -136,34 +139,32 @@ test("presents: one under the tree for each door done, clickable, with its label
   expect(presentPile(all, 180, 100)).toBe(full);
 });
 
-test("art: the scenery pictures replace the drawn sky, moon, sun, sleigh and resting reindeer; Santa still moves", () => {
+test("art: the scenery pictures replace the drawn sky, moon and sleigh; Santa still moves", () => {
   const rows = [row("1", 4, 1), row("2", 10, 3)];
   const art = {
-    winterSky: "ext/winter_sky.webp",
-    winterHorizon: "ext/winter_horizon.webp",
+    sky: "ext/night_sky.webp",
     sleigh: "ext/sleigh.webp",
-    summerSky: "ext/summer_sky.webp",
+    winterHorizon: "ext/winter_horizon.webp",
     summerHorizon: "ext/summer_horizon.webp",
-    reindeer: "ext/reindeer.webp",
   };
   const pictures = (svg) => [...svg.matchAll(/<image href="([^"]+)"/g)].map((m) => m[1]);
   const winter = drawTree(rows, { art, animated: true });
   const summer = drawTree(rows, { art, summer: true, animated: true });
-  expect(pictures(winter)).toEqual([art.winterSky, art.winterHorizon, art.sleigh]);
-  expect(pictures(summer)).toEqual([art.summerSky, art.summerHorizon, art.reindeer]);
+  expect(pictures(winter)).toEqual([art.sky, art.winterHorizon, art.sleigh]);
+  expect(pictures(summer)).toEqual([art.sky, art.summerHorizon, art.sleigh]);
   // The pictures stand in for the drawn moon, sun and umbrella, and the drawn sleigh team
-  expect(winter).not.toContain('fill="#fff6d5"');
-  expect(summer).not.toContain("ct-sun");
-  expect(winter).not.toContain('fill="#8b5a2b"');
-  expect(summer).not.toContain('fill="#8b5a2b"');
-  // Santa's sleigh picture is in the group a click and the lap move; the drawn surfer stays
+  for (const scene of [winter, summer]) {
+    expect(scene).not.toContain('fill="#fff6d5"');
+    expect(scene).not.toContain('fill="#8b5a2b"');
+  }
+  // Santa's sleigh picture is in the group a click and the lap move, in both scenes
   expect(winter).toMatch(/<g class="ct-santa ct-sleigh"><image href="ext\/sleigh.webp"/);
-  expect(summer).toContain("ct-santa ct-surfer");
+  expect(summer).toMatch(/<g class="ct-santa ct-sleigh"><image href="ext\/sleigh.webp"/);
   // The sky is clipped to the picture's rounded corners and keeps its top (the moon) whatever the height
   expect(winter).toContain('<clipPath id="ct-frame">');
   expect(winter).toContain('preserveAspectRatio="xMidYMin slice" clip-path="url(#ct-frame)"');
   // URLs are escaped
-  expect(drawTree(rows, { art: { ...art, winterSky: 'a"b&c' } })).toContain('href="a&quot;b&amp;c"');
+  expect(drawTree(rows, { art: { ...art, sky: 'a"b&c' } })).toContain('href="a&quot;b&amp;c"');
   // Without art, nothing changes
   expect(pictures(drawTree(rows))).toEqual([]);
   expect(drawTree(rows)).not.toContain("ct-frame");

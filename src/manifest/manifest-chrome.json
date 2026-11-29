@@ -38,6 +38,7 @@
       "matches": ["https://*.wikitree.com/*"],
       "resources": [
         "images/*",
+        "sounds/*",
         "features/wtPlus/templatesExp.json",
         "features/darkMode/darkMode.css",
         "js/*.js",

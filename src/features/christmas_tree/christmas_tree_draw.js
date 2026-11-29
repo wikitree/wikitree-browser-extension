@@ -1,9 +1,10 @@
-// Christmas Tree's picture: an SVG of the member's list as a tree in the snow. Each row of the list (treeRows in
+// Christmas Tree's picture: an SVG of the member's list as a tree on Christmas Eve night, in the snow (or, south of
+// the equator, on a moonlit beach). Each row of the list (treeRows in
 // christmas_tree_data.js) is one tier, top of the tree first, with a row of baubles: lit ones for people in good shape,
 // dark ones for those who need help. The star on top lights when the Advent doors so far are all done. Plain shapes
 // only (no fonts or emoji), so the same SVG can be drawn onto a canvas for "Save picture". No page code here.
 // With `animated`, the on-screen tree also gets the pieces for its occasional moments (christmas_tree.css): snow for a
-// flurry, a glint on each lit bauble, rays behind a lit star, and Santa in a group that can fly or surf. None of them
+// flurry, a glint on each lit bauble, rays behind a lit star, and Santa in a group that can fly. None of them
 // move until the popup adds a class for a moment; "Save picture" uses the still drawing.
 import { litBaubles } from "./christmas_tree_data";
 
@@ -12,7 +13,6 @@ const ROW_HEIGHT = 46;
 const TOP = 52; // room for the star
 const TRUNK = 26;
 const BOTTOM = 14;
-const BEACH = 82; // extra room at the bottom for the summer scene's beach (the umbrella stays clear of the presents)
 const MIN_TIER = 70;
 const MAX_TIER = WIDTH - 36;
 const BAUBLE_GAP = 22;
@@ -175,66 +175,6 @@ function moon(x, y) {
   );
 }
 
-/** A reindeer on its day off: lying on the sand in sunglasses, about 70 wide and 40 high, its top left at (x, y). */
-export function restingReindeer(x, y, scale = 1) {
-  const antlers = "M46 8 L43 -3 L38 -7 M43 -3 L46 -9 M44 2 L39 0 M50 8 L52 -4 L57 -8 M52 -4 L50 -10 M52 1 L57 0";
-  return (
-    `<g transform="translate(${x},${y + 10}) scale(${scale})">` +
-    `<ellipse cx="34" cy="36" rx="30" ry="3" fill="#000" opacity="0.12"/>` +
-    `<ellipse cx="30" cy="27" rx="22" ry="9" fill="#8b5a2b"/>` +
-    `<ellipse cx="14" cy="34" rx="7" ry="3" fill="#6b4226"/><ellipse cx="40" cy="34" rx="7" ry="3" fill="#6b4226"/>` +
-    `<ellipse cx="9" cy="24" rx="4" ry="3" fill="#f4efe6"/>` +
-    `<polygon points="38,24 44,10 54,13 48,28" fill="#8b5a2b"/>` +
-    `<path d="${antlers}" stroke="#7a5230" stroke-width="2.2" stroke-linecap="round" fill="none"/>` +
-    `<ellipse cx="51" cy="13" rx="9" ry="5.5" fill="#8b5a2b" transform="rotate(10 51 13)"/>` +
-    `<rect x="47" y="9" width="9" height="3" rx="1.2" fill="#1b1b1b"/>` +
-    `<circle cx="60" cy="16" r="2.2" fill="#3b2414"/>` +
-    `</g>`
-  );
-}
-
-/** A red and white beach umbrella, its pole standing at (x, y), about 90 wide and 60 high. */
-function beachUmbrella(x, y) {
-  const top = y - 60; // the canopy's rim
-  const left = x - 44;
-  const right = x + 46;
-  return (
-    `<path d="M${x} ${y} L${x} ${top - 16}" stroke="#8a6a4a" stroke-width="2.5"/>` +
-    `<path d="M${left} ${top} Q${x} ${top - 40} ${right} ${top} Z" fill="#c8283a"/>` +
-    `<path d="M${x - 14} ${top} Q${x - 6} ${top - 22} ${x} ${top - 20} Q${x + 6} ${top - 22} ${x + 14} ${top} Z" ` +
-    `fill="#fff"/>` +
-    `<path d="M${left} ${top} L${right} ${top}" stroke="#a51c2c" stroke-width="1.2"/>`
-  );
-}
-
-/** Santa on a surfboard, riding a wave, about 92 wide and 68 high at scale 1, its top left at (x, y). */
-export function surfingSanta(x, y, scale = 1) {
-  return (
-    `<g transform="translate(${x},${y}) scale(${scale})">` +
-    `<path d="M0 68 L0 50 Q18 34 40 44 Q58 52 70 36 Q78 24 70 16 Q86 18 90 34 Q92 56 72 68 Z" fill="#2a9fd6"/>` +
-    `<path d="M6 68 Q24 54 44 58 Q62 62 74 50 Q82 60 72 68 Z" fill="#5cc3ec"/>` +
-    `<circle cx="70" cy="16" r="3" fill="#fff"/><circle cx="76" cy="15.5" r="2.6" fill="#fff"/>` +
-    `<circle cx="82" cy="18" r="2.6" fill="#fff"/><circle cx="66" cy="20" r="2" fill="#fff"/>` +
-    `<circle cx="87" cy="23" r="2" fill="#fff"/>` +
-    `<ellipse cx="42" cy="46" rx="25" ry="4.2" fill="#ffd166" transform="rotate(-14 42 46)"/>` +
-    `<ellipse cx="42" cy="46" rx="24" ry="1.2" fill="#c8283a" transform="rotate(-14 42 46)"/>` +
-    `<path d="M34 45 L38 36 L42 31 M50 41 L47 35 L45 30" stroke="#c8283a" stroke-width="4.5" stroke-linecap="round" ` +
-    `fill="none"/>` +
-    `<ellipse cx="33" cy="45.5" rx="3.6" ry="2" fill="#1b1b1b"/><ellipse cx="51" cy="41.5" rx="3.6" ry="2" fill="#1b1b1b"/>` +
-    `<path d="M37 20 L28 13 M49 20 L58 15" stroke="#c8283a" stroke-width="4" stroke-linecap="round" fill="none"/>` +
-    `<circle cx="27.5" cy="12.5" r="2.4" fill="#fff"/><circle cx="58.5" cy="14.5" r="2.4" fill="#fff"/>` +
-    `<ellipse cx="43" cy="24" rx="8" ry="9" fill="#c8283a"/>` +
-    `<rect x="35" y="25.5" width="16" height="3" fill="#1b1b1b"/><rect x="41" y="25.2" width="4" height="3.6" ` +
-    `fill="#ffd166"/>` +
-    `<circle cx="44" cy="10" r="5" fill="#f1c27d"/>` +
-    `<path d="M38.5 10.5 Q44 23 49.5 10.5 Z" fill="#fff"/>` +
-    `<rect x="40.5" y="8" width="7.5" height="2.2" rx="1" fill="#1b1b1b"/>` +
-    `<polygon points="39,7 49,7 53,-2" fill="#c8283a"/>` +
-    `<rect x="38" y="5.5" width="12" height="3" rx="1.5" fill="#fff"/><circle cx="53" cy="-2" r="2.2" fill="#fff"/>` +
-    `</g>`
-  );
-}
-
 // Time zones south of the equator, where Christmas comes in summer: by region, then the zone names (or name prefixes
 // ending in "/") in each
 const SOUTHERN_ZONES = {
@@ -333,29 +273,15 @@ export function isSummerChristmas(timeZone = Intl.DateTimeFormat().resolvedOptio
   return SOUTHERN.some((zone) => (zone.endsWith("/") ? timeZone.startsWith(zone) : timeZone === zone));
 }
 
-/** A summer sun with short rays, centred on (x, y). */
-function sun(x, y) {
-  const rays = [];
-  for (let i = 0; i < 12; i++) {
-    const angle = (i * Math.PI) / 6;
-    const from = (r) => `${round(x + r * Math.cos(angle))} ${round(y + r * Math.sin(angle))}`;
-    rays.push(`M${from(19)} L${from(25)}`);
-  }
-  return (
-    `<g class="ct-sun-rays"><path d="${rays.join(" ")}" stroke="#ffb703" stroke-width="2.5" stroke-linecap="round"/></g>` +
-    `<circle cx="${x}" cy="${y}" r="15" fill="#ffd166" filter="url(#ct-glow)"/>`
-  );
-}
-
-// The beach, the same sand as the summer horizon picture's
-const SAND = "#f6d79d";
+// The beach, the same moonlit sand as the summer horizon picture's
+const SAND = "#ccb48c";
 
 // The scenery pictures (public/images/christmas_tree_*.webp, made at twice the size they're drawn): their URLs come in
 // as drawTree's `art`. Without them, the scene is drawn in code.
-const SKY_HEIGHT = 540; // a sky, drawn 360 wide; the top of it shows, however tall the tree
+const SKY_HEIGHT = 540; // the night sky, drawn 360 wide; the top of it shows, however tall the tree
 const WINTER_HORIZON = 62; // the hills and cottages, 360 wide; their snowy bottom edge meets the snow
-const SUMMER_HORIZON = 76; // the sea, 360 wide; the sand starts 57 down, where it meets the beach
-const SUMMER_SAND_TOP = 57;
+const SUMMER_HORIZON = 76; // the moonlit sea and beach houses, 360 wide; the sand starts 54 down, meeting the beach
+const SUMMER_SAND_TOP = 54;
 
 /** A picture: an <image> of `href`, its top left at (x, y). */
 function picture(href, x, y, width, height, extra = "") {
@@ -432,9 +358,9 @@ export function rowDescription(row, noun = "people") {
 
 /**
  * The tree as an SVG string. rows: treeRows(...); starLit: whether the star shines; noun: "relatives" or "profiles"
- * (for the tooltips); summer: a southern-hemisphere Christmas (sun, sand and a surfing Santa as well as the reindeer, not snow);
+ * (for the tooltips); summer: a southern-hemisphere Christmas (a moonlit beach, not snow);
  * presents: [{ door, label }] for the doors done, one present each (presentPile); art: the scenery pictures' URLs,
- * { winterSky, winterHorizon, sleigh, summerSky, summerHorizon, reindeer } (without them, it's all drawn in code).
+ * { sky, sleigh, winterHorizon, summerHorizon } (without them, it's all drawn in code).
  * Each tier is a focusable group with data-row, for the popup to make clickable.
  */
 export function drawTree(
@@ -450,10 +376,10 @@ export function drawTree(
   } = {}
 ) {
   const count = rows.length;
-  const height = TOP + Math.max(count, 1) * ROW_HEIGHT + TRUNK + BOTTOM + (summer ? BEACH : 0);
+  const height = TOP + Math.max(count, 1) * ROW_HEIGHT + TRUNK + BOTTOM;
   const cx = WIDTH / 2;
   const lastBase = TOP + count * ROW_HEIGHT + 4; // the bottom of the lowest tier
-  const sandTop = lastBase + 16;
+  const sandTop = lastBase + 2; // the beach starts at the foot of the tree, so the sea and the houses show above it
   const parts = [];
   parts.push(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${WIDTH} ${height}" width="${WIDTH}" height="${height}" ` +
@@ -465,10 +391,8 @@ export function drawTree(
       `<feGaussianBlur stdDeviation="2.6" result="blur"/><feMerge><feMergeNode in="blur"/>` +
       `<feMergeNode in="SourceGraphic"/></feMerge></filter>` +
       `<linearGradient id="ct-sky" x1="0" y1="0" x2="0" y2="1">` +
-      (summer
-        ? `<stop offset="0" stop-color="#4fb3ea"/><stop offset="1" stop-color="#fff1c9"/>`
-        : `<stop offset="0" stop-color="#26346a"/><stop offset="0.6" stop-color="#4a5d9c"/>` +
-          `<stop offset="1" stop-color="#9a8fc0"/>`) +
+      `<stop offset="0" stop-color="#26346a"/><stop offset="0.6" stop-color="#4a5d9c"/>` +
+      `<stop offset="1" stop-color="#9a8fc0"/>` +
       `</linearGradient>` +
       (art ? `<clipPath id="ct-frame"><rect width="${WIDTH}" height="${height}" rx="10"/></clipPath>` : "") +
       `</defs>`,
@@ -476,33 +400,25 @@ export function drawTree(
     `<rect width="${WIDTH}" height="${height}" rx="10" fill="url(#ct-sky)"/>`
   );
   if (art) {
-    // The moon or sun is in the sky picture, top right, and the hills or the sea meet the ground just below the tree
-    const sky = summer ? art.summerSky : art.winterSky;
+    // The moon is in the sky picture, top right, and the hills or the sea meet the ground just below the tree
     const fit = ` preserveAspectRatio="xMidYMin slice" clip-path="url(#ct-frame)"`;
-    parts.push(picture(sky, 0, 0, WIDTH, Math.max(height, SKY_HEIGHT), fit));
+    parts.push(picture(art.sky, 0, 0, WIDTH, Math.max(height, SKY_HEIGHT), fit));
     parts.push(
       summer
         ? picture(art.summerHorizon, 0, sandTop - SUMMER_SAND_TOP - 3, WIDTH, SUMMER_HORIZON)
         : picture(art.winterHorizon, 0, lastBase + 20 - WINTER_HORIZON, WIDTH, WINTER_HORIZON)
     );
   }
-  // Summer: Santa goes surfing while the reindeer have the day off. Winter: an evening sky, with the sleigh out.
-  // The groups around Santa are what the animated tree moves (christmas_tree.css), and what a click on him finds
-  if (summer) {
-    parts.push(
-      art ? "" : `<g class="ct-sun">${sun(WIDTH - 34, 34)}</g>`,
-      `<g class="ct-santa ct-surfer">${surfingSanta(4, 16, 1.15)}</g>`
-    );
-  } else {
-    parts.push(
-      snow(height),
-      animated ? fallingSnow(26, 1) : "",
-      art ? "" : moon(WIDTH - 40, 38),
-      `<g class="ct-santa ct-sleigh">` +
-        (art ? picture(art.sleigh, 2, 14, 156, 64.4, ` aria-hidden="true"`) : sleighTeam(4, 20, 1.2)) +
-        `</g>`
-    );
-  }
+  // Christmas Eve night, with the sleigh out: snow at home; south of the equator, a warm night with no snow. The group
+  // around Santa is what the animated tree moves (christmas_tree.css), and what a click on him finds
+  parts.push(
+    summer ? "" : snow(height),
+    animated && !summer ? fallingSnow(26, 1) : "",
+    art ? "" : moon(WIDTH - 40, 38),
+    `<g class="ct-santa ct-sleigh">` +
+      (art ? picture(art.sleigh, 2, 14, 156, 64.4, ` aria-hidden="true"`) : sleighTeam(4, 20, 1.2)) +
+      `</g>`
+  );
   parts.push(
     `<ellipse cx="${WIDTH / 2}" cy="${height - 2}" rx="${WIDTH * 0.75}" ry="${BOTTOM + 10}" ` +
       `fill="${summer ? SAND : "#ffffff"}"/>` +
@@ -561,15 +477,6 @@ export function drawTree(
       }
     }
     parts.push(`</g>`);
-  }
-
-  // The reindeer's day off, in the shade on the beach, in front of the tree
-  if (summer) {
-    parts.push(
-      art
-        ? picture(art.reindeer, 8, height - 86, 100, 83, ` aria-hidden="true"`)
-        : beachUmbrella(58, height - 6) + restingReindeer(18, height - 50, 0.9)
-    );
   }
 
   // A little of the flurry falls in front of the tree

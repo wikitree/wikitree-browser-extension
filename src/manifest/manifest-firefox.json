@@ -41,6 +41,7 @@
       "matches": ["https://*.wikitree.com/*", "https://wikitree.sdms.si/*", "*://*.findagrave.com/*"],
       "resources": [
         "images/*",
+        "sounds/*",
         "features/wtPlus/templatesExp.json",
         "features/darkMode/darkMode.css",
         "js/*.js",

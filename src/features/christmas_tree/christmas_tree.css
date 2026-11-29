@@ -507,7 +507,7 @@
 }
 
 /* --- The moving tree (drawTree with animated). Nothing here loops: each animation is a "moment", played once when
-   christmas_tree.js puts its class on the svg (ct-flurry, ct-flying, ct-surfing, ct-star-twinkle) or on a bulb
+   christmas_tree.js puts its class on the svg (ct-flurry, ct-flying, ct-star-twinkle) or on a bulb
    (ct-glint-now), and taken off again afterwards. --- */
 #christmasTree .ct-snowfall,
 #christmasTree .ct-glint,
@@ -605,22 +605,6 @@
     transform: translate(0, 0);
   }
 }
-/* Summer: Santa rides a wave */
-#christmasTree .ct-surfing .ct-surfer {
-  transform-box: fill-box;
-  transform-origin: 50% 100%;
-  animation: ct-bob 1.3s ease-in-out 3;
-}
-@keyframes ct-bob {
-  0%,
-  100% {
-    transform: translateY(0) rotate(-1.5deg);
-  }
-  50% {
-    transform: translateY(-5px) rotate(3deg);
-  }
-}
-
 /* The lights coming on, bottom to top (--ct-on on each bulb, --ct-star-on on the svg; see switchOn) */
 #christmasTree .ct-switching-on .ct-bulb .ct-lit,
 #christmasTree .ct-switching-on .ct-bulb .ct-shine {

@@ -219,16 +219,16 @@ function redraw(popup) {
 
 // --- Moments: now and then, while the popup is open, something small happens on the tree -------------------------
 
-const MOMENT_MS = { flying: 6600, surfing: 4000, flurry: 9000, glint: 1000, twinkle: 2300 };
+const MOMENT_MS = { flying: 6600, flurry: 9000, glint: 1000, twinkle: 2300 };
 
-/** One moment on the tree: "santa" (a lap of the sky, or a wave in summer), "glint", "flurry" or "twinkle". */
+/** One moment on the tree: "santa" (a lap of the sky), "glint", "flurry" (not on a summer beach) or "twinkle". */
 function moment(popup, kind) {
   const svg = popup.find(".ct-picture svg.ct-animated")[0];
   if (!svg || !motionOn()) return;
-  const summer = Boolean(svg.querySelector(".ct-surfer"));
+  const snowy = Boolean(svg.querySelector(".ct-snowfall"));
   const starIsLit = Boolean(svg.querySelector(".ct-star-lit"));
   if (!kind) {
-    const kinds = ["santa", "glint", "glint", summer ? "glint" : "flurry"];
+    const kinds = ["santa", "glint", "glint", snowy ? "flurry" : "glint"];
     if (starIsLit) kinds.push("twinkle");
     kind = kinds[Math.floor(Math.random() * kinds.length)];
   }
@@ -242,9 +242,7 @@ function moment(popup, kind) {
     );
     return;
   }
-  const className = { santa: summer ? "ct-surfing" : "ct-flying", flurry: "ct-flurry", twinkle: "ct-star-twinkle" }[
-    kind
-  ];
+  const className = { santa: "ct-flying", flurry: snowy && "ct-flurry", twinkle: "ct-star-twinkle" }[kind];
   if (!className || svg.classList.contains(className)) return;
   svg.classList.add(className);
   const ms = MOMENT_MS[className.slice(3)] || MOMENT_MS[kind];
@@ -263,7 +261,7 @@ function scheduleMoments(popup, after = 45000 + Math.random() * 30000) {
 }
 
 // Test mode, for trying the doors on other days: set localStorage wbeChristmasTreeTestDate to a date ("2026-12-10") in
-// the console on any WikiTree page. wbeChristmasTreeTestSummer "1" or "0" picks the summer or snowy picture. While a
+// the console on any WikiTree page. wbeChristmasTreeTestSummer "1" or "0" picks the beach or the snow. While a
 // test date is set, a bar at the top of the popup changes or stops it, and the doors opened are kept apart from the
 // member's real ones (under their Id + "-test"), starting from a copy of the real record.
 const TEST_DATE_KEY = "wbeChristmasTreeTestDate";
@@ -776,12 +774,10 @@ const presentsOf = (record) =>
 
 // The scenery pictures behind the tree (drawTree's `art`), in public/images
 const ART_FILES = {
-  winterSky: "winter_sky",
-  winterHorizon: "winter_horizon",
+  sky: "night_sky",
   sleigh: "sleigh",
-  summerSky: "summer_sky",
+  winterHorizon: "winter_horizon",
   summerHorizon: "summer_horizon",
-  reindeer: "reindeer",
 };
 
 /** The scenery pictures' URLs, or null outside the extension (the scene is then drawn in code). */
@@ -902,9 +898,10 @@ function clickStar(popup, star) {
   }
 }
 
-/** Clicking Santa: sleigh bells, and off he goes round the sky (or rides a wave). */
+/** Clicking Santa: sleigh bells, "Ho! Ho! Ho!", and off he goes round the sky. */
 function clickSanta(popup, santa, event) {
   sound.sleighBells(0, { shakes: 4, gain: 0.45 });
+  sound.hoHoHo(0.25);
   if (!motionOn()) return;
   const box = popup[0].getBoundingClientRect();
   fx.burst(popup[0], event.clientX - box.left - popup[0].clientLeft, event.clientY - box.top - popup[0].clientTop, {
@@ -912,7 +909,7 @@ function clickSanta(popup, santa, event) {
     spread: 40,
     glyphs: ["✦", "❄", "✧"],
   });
-  fx.toast(popup[0], "Ho ho ho!", { near: santa, ms: 1600 });
+  if (!soundOn()) fx.toast(popup[0], "Ho! Ho! Ho!", { near: santa, ms: 1600 }); // with sound on, he says it
   moment(popup, "santa");
 }
 

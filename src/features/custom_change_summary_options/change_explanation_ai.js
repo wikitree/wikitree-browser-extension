@@ -6,8 +6,8 @@ fields with their old and new values, the text's changed words); the AI only put
 It gets the changes, not the whole page. Without an AI key, or if the AI fails, the explanation is the
 one worked out by code (change_explanation.js).
 
-It uses WBE's shared AI Settings, like the other features that use AI; the "Let AI word the suggestion"
-option turns it off.
+It uses WBE's shared AI Settings, like the other features that use AI; the "Add an AI button"
+option turns it off (it adds the AI button beside Suggest).
 */
 
 import { diffLines, diffWordsWithSpace } from "diff";

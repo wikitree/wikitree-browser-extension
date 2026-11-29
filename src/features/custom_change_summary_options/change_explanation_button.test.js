@@ -42,7 +42,8 @@ function helpers({ readEnhancedEditor = async () => null, getConfig = NO_AI, sen
 function setUp(summaryText = "", options = {}) {
   document.body.innerHTML = profilePage(summaryText);
   const load = jest.fn(async () => helpers(options));
-  const button = addChangeExplanationButton(document, { load, useAi: options.useAi ?? true });
+  const aiAvailable = async () => !!options.getConfig;
+  const button = addChangeExplanationButton(document, { load, useAi: options.useAi ?? true, aiAvailable });
   return { button, load };
 }
 
@@ -73,6 +74,7 @@ describe("the Suggest button", () => {
     expect(summary().nextElementSibling).toBe(button);
     expect(button.type).toBe("button");
     expect(button.textContent).toBe("Suggest");
+    expect(button.title).toMatch(/without AI/);
     expect(addChangeExplanationButton(document)).toBe(button);
     expect(document.querySelectorAll("#wbe-suggest-summary-button")).toHaveLength(1);
     expect(status().hidden).toBe(true);
@@ -80,7 +82,7 @@ describe("the Suggest button", () => {
 
   test("on a category page, the box goes into an input group with it", async () => {
     document.body.innerHTML = categoryPage();
-    const button = addChangeExplanationButton(document, { page: "category", load: async () => helpers() });
+    const button = addChangeExplanationButton(document, { page: "category", load: async () => helpers(), aiAvailable: async () => false });
     const group = button.parentElement;
     expect(group.classList.contains("input-group")).toBe(true);
     expect(group.classList.contains("wbe-suggest-summary-group")).toBe(true);
@@ -90,6 +92,12 @@ describe("the Suggest button", () => {
     button.click();
     await flush();
     expect(summary().value).toBe("Added Category: Yorkshire.");
+  });
+
+  test("no AI button without an AI key", async () => {
+    const { button } = setUp();
+    expect(await button.aiReady).toBeNull();
+    expect(document.getElementById("wbe-suggest-summary-ai-button")).toBeNull();
   });
 
   test("no box, no button", () => {
@@ -253,36 +261,66 @@ describe("the Suggest button", () => {
       delete global.chrome;
     });
 
-    test("the AI words it, and says so", async () => {
-      let answer;
-      const send = jest.fn(() => new Promise((resolve) => (answer = resolve)));
+    test("an AI button sits after Suggest, once", async () => {
+      const { button } = setUp("", { getConfig });
+      const aiButton = await button.aiReady;
+      expect(button.nextElementSibling).toBe(aiButton);
+      expect(aiButton.textContent).toBe("AI");
+      expect(aiButton.type).toBe("button");
+      expect(aiButton.title).toMatch(/slower/);
+      addChangeExplanationButton(document);
+      expect(document.querySelectorAll("#wbe-suggest-summary-ai-button")).toHaveLength(1);
+    });
+
+    test("Suggest stays quick: no AI", async () => {
+      const send = jest.fn();
       const { button } = setUp("", { getConfig, send });
+      await button.aiReady;
       edit();
       button.click();
       await flush();
+      expect(summary().value).toBe(SUGGESTION);
+      expect(send).not.toHaveBeenCalled();
+    });
+
+    test("the AI button: the AI words it, and says so", async () => {
+      let answer;
+      const send = jest.fn(() => new Promise((resolve) => (answer = resolve)));
+      const { button } = setUp("", { getConfig, send });
+      const aiButton = await button.aiReady;
+      edit();
+      aiButton.click();
+      await flush();
       expect(status().textContent).toBe("Asking AI…");
       expect(status().querySelector("img.wbe-suggest-summary-tree").getAttribute("src")).toMatch(/images\/tree\.gif$/);
-      expect(button.getAttribute("aria-busy")).toBe("true");
+      expect(aiButton.getAttribute("aria-busy")).toBe("true");
+      // (Both are off while it works.)
+      expect(button.disabled).toBe(true);
+      expect(aiButton.disabled).toBe(true);
       answer({ success: true, response: "Added a citation; added death date 1901." });
       await flush();
       expect(summary().value).toBe("Added a citation; added death date 1901.");
       expect(status().textContent).toMatch(/^AI wrote this from your changes/);
-      expect(button.hasAttribute("aria-busy")).toBe(false);
+      expect(aiButton.hasAttribute("aria-busy")).toBe(false);
+      expect(button.disabled).toBe(false);
     });
 
     test("the AI failing: the plain summary, and why", async () => {
       const send = async () => ({ success: false, error: "quota exceeded" });
       const { button } = setUp("", { getConfig, send });
+      const aiButton = await button.aiReady;
       edit();
-      button.click();
+      aiButton.click();
       await flush();
       expect(summary().value).toBe(SUGGESTION);
       expect(status().textContent).toContain("(The AI couldn't answer: quota exceeded. This is the plain summary.)");
     });
 
-    test("not with the option off", async () => {
+    test("no AI button with the option off", async () => {
       const send = jest.fn();
       const { button } = setUp("", { getConfig, send, useAi: false });
+      expect(await button.aiReady).toBeNull();
+      expect(document.getElementById("wbe-suggest-summary-ai-button")).toBeNull();
       edit();
       button.click();
       await flush();

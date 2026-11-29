@@ -1,6 +1,7 @@
-// Christmas Tree's sounds, all made with Web Audio (no sound files): bells for the baubles, sleigh bells, a wooden
-// knock, a whoosh, and the opening of Jingle Bells (James Lord Pierpont, 1857: public domain). Nothing plays unless
-// sound is on (christmas_tree_settings.js), and every sound follows something the member clicked, so browsers allow it.
+// Christmas Tree's sounds, made with Web Audio: bells for the baubles, sleigh bells, a wooden
+// knock, a whoosh, and the opening of Jingle Bells (James Lord Pierpont, 1857: public domain). Santa's "Ho! Ho! Ho!"
+// is a recording (sounds/). Nothing plays unless sound is on (christmas_tree_settings.js), and every sound follows
+// something the member clicked, so browsers allow it.
 // Each function takes `at`, seconds from now, so a sound can be lined up with an animation.
 import { soundOn } from "./christmas_tree_settings";
 
@@ -246,6 +247,42 @@ export function jingleBells(at = 0, { beat = 0.21 } = {}) {
   }
   for (let b = 0; b < 16; b++) sleighBells(at + b * beat, { gain: b % 2 ? 0.16 : 0.28 });
   return t - at;
+}
+
+// --- Santa's voice: a recording (sounds/christmas_tree_ho_ho_ho.mp3), played through the same output ---------------
+
+let voice = null; // a promise of the decoded recording, or of null if there isn't one
+
+function voiceUrl() {
+  if (typeof chrome === "undefined" || !chrome.runtime?.getURL) return null;
+  return chrome.runtime.getURL("sounds/christmas_tree_ho_ho_ho.mp3");
+}
+
+function loadVoice(ac) {
+  const url = voiceUrl();
+  if (!url) return Promise.resolve(null);
+  voice ||= fetch(url)
+    .then((response) => (response.ok ? response.arrayBuffer() : null))
+    .then((bytes) => (bytes ? ac.decodeAudioData(bytes) : null))
+    .catch(() => null);
+  return voice;
+}
+
+/** Santa says "Ho! Ho! Ho!", `at` seconds from now; nothing if sound is off or the recording isn't there. */
+export function hoHoHo(at = 0) {
+  const ac = audio();
+  if (!ac) return;
+  const wanted = ac.currentTime + at;
+  const output = master;
+  loadVoice(ac).then((buffer) => {
+    if (!buffer || !soundOn() || output !== master) return; // hushed while it loaded
+    const source = ac.createBufferSource();
+    source.buffer = buffer;
+    const gain = ac.createGain();
+    gain.gain.value = 2.4; // the recording at about full level, after the quiet master
+    source.connect(gain).connect(output);
+    source.start(Math.max(wanted, ac.currentTime));
+  });
 }
 
 /** Stop everything at once (the popup closing, sound switched off). */

@@ -40,7 +40,7 @@ const customChangeSummaryOptions = {
       id: "suggestWithAi",
       type: OptionType.CHECKBOX,
       label:
-        "Let AI word the suggestion, using the AI Settings below (without an AI key, the suggestion is worked out without AI)",
+        "Add an AI button beside Suggest: AI words the explanation, usually better but slower (it shows only with an AI key in the AI Settings below)",
       defaultValue: true,
     },
     { ...aiSettingsButton(), dependsOn: "suggestWithAi" },
