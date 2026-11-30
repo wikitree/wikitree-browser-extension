@@ -17,8 +17,9 @@ export const CHRISTMAS_FIELDS = `${HAUNTED_FIELDS},Manager`;
 export const GROUPS = [
   {
     key: "ghost",
-    icon: "❄️",
-    title: "Lost in the snow",
+    icon: "🦌",
+    title: "Lost reindeer",
+    one: "A lost reindeer", // for one person (a door, a tooltip)
     meaning: "No birth or death date at all, not even a decade.",
     job: "Add a date: even a decade or an 'about' year helps.",
     fixed: "date added", // on Santa's Nice List
@@ -28,7 +29,7 @@ export const GROUPS = [
   {
     key: "undead",
     icon: "🕯️",
-    title: "Left out in the cold",
+    title: "Still up for Santa",
     meaning: "Born more than 110 years ago, but no death date.",
     job: "Find when they died, and add the date.",
     fixed: "death date added",
