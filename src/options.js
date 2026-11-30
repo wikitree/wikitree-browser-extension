@@ -32,6 +32,7 @@ const TOGGLE_ALL_EXCLUDED_SELECTOR = [
   "highlightWBEFeatures",
   "colorBlindSupport",
   "hauntedTree",
+  "christmasTree",
   "presentationMode",
 ]
   .map((id) => "#" + id)
