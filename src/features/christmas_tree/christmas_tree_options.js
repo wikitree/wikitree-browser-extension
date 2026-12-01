@@ -13,7 +13,7 @@ registerFeature({
   category: "Navigation/Find_Menu",
   creators: [{ name: "Ian Beacall", wikitreeid: "Beacall-6" }],
   contributors: [],
-  defaultValue: false,
+  defaultValue: true,
   pages: [isMainDomain],
   // The popup's bottom-right buttons change these too (christmas_tree_settings.js)
   options: [
