@@ -26,6 +26,7 @@ import { clientLoginUrl, currentHrefWithoutAuthcode, redeemAuthcode } from "../.
 import {
   compileFacts,
   findPrivateRanges,
+  linksToProfile,
   pageProfileKey,
   personIdFromHref,
   personInLink,
@@ -503,13 +504,18 @@ function addId(ids, id) {
   if (id) ids.add(id);
 }
 
-/** Links to unlisted profiles, private photos, tooltips and form fields. */
+/**
+ * Links to unlisted profiles, private photos, tooltips and form fields. A link to some other page about an unlisted
+ * person ("Trusted List", "Add FamilySearch ID") keeps its words: anything private in them is hidden as text.
+ */
 function scanElement(el) {
   if (!state.compiled || el.closest?.(SKIP)) return;
   let hide = false;
   if (el.matches(LINKS)) {
     const id = linkedPerson(el);
-    hide = Boolean(id && state.compiled.byId.get(id)?.hidden);
+    hide =
+      Boolean(id && state.compiled.byId.get(id)?.hidden) &&
+      linksToProfile(el.getAttribute("href"), el.getAttribute("data-id"));
   } else if (el.matches("img[src]")) {
     hide = isPrivatePhoto(el.getAttribute("src"));
   } else if (el.matches(FIELDS)) {
@@ -988,10 +994,11 @@ function showBadge() {
   badge.id = "wbe-pm-badge";
   badge.innerHTML =
     `<span class="wbe-pm-label">${LOCK_ICON}Presentation Mode</span>` +
-    '<span class="wbe-pm-status"></span>' +
     '<button type="button" class="wbe-pm-check" aria-pressed="false" title="Show what is hidden, to check it">Check</button>' +
     '<button type="button" class="wbe-pm-refresh" title="Fetch your private profiles again">Refresh</button>' +
-    '<button type="button" class="wbe-pm-off" title="Turn Presentation Mode off">Off</button>';
+    '<button type="button" class="wbe-pm-off" title="Turn Presentation Mode off">Off</button>' +
+    // After the buttons, so they stay where they are when it changes.
+    '<span class="wbe-pm-status"></span>';
   badge.querySelector(".wbe-pm-check").addEventListener("click", () => {
     const on = !document.documentElement.classList.contains("wbe-pm-check");
     setRootClass("wbe-pm-check", on);
