@@ -1,6 +1,7 @@
 import {
   compileFacts,
   findPrivateRanges,
+  linksToProfile,
   mergeRanges,
   pageProfileKey,
   personIdFromHref,
@@ -97,6 +98,20 @@ describe("findPrivateRanges", () => {
     const text = "Christopher Columbus sailed from Birkenhead in 1969";
     expect(hidden(text)).toEqual([]);
     expect(hidden(text, [101])).toEqual(["Christopher", "Birkenhead", "1969"]);
+  });
+
+  test("a year in their context, but not as part of someone else's full date", () => {
+    for (const text of ["Last edited Jul 4, 1969", "B. 13 Jul 1969", "the 4th of July, 1969", "1969-07-04", "04/07/1969"]) {
+      expect(hidden(text, [101])).toEqual([]);
+    }
+    expect(hidden("abt 1969 - Jul 1969", [101])).toEqual(["1969", "1969"]);
+    // Their own full date is still hidden whole.
+    expect(hidden("Apr 14, 1969", [101])).toEqual(["Apr 14, 1969"]);
+  });
+
+  test("a name in their context, but not as part of someone else's WikiTree ID", () => {
+    expect(hidden("Christopher-8356 and Smith-Christopher-12", [101])).toEqual([]);
+    expect(hidden("Christopher-Smith and Christopher 12", [101])).toEqual(["Christopher", "Christopher"]);
   });
 
   test("an unlisted profile's ID, with spaces or underscores", () => {
@@ -224,6 +239,19 @@ describe("personInLink", () => {
     expect(personInLink("/wiki/Space:Example-6_Notes", null, compiled)).toBeNull();
     expect(personInLink("#top", null, compiled)).toBeNull();
     expect(personInLink(null, "abc", compiled)).toBeNull();
+  });
+});
+
+describe("linksToProfile", () => {
+  test("the profile, its tree widget and edit page, and Tree Apps people, but no other page about them", () => {
+    expect(linksToProfile("/wiki/Van_der_Byl-7", null)).toBe(true);
+    expect(linksToProfile("/treewidget/Van_der_Byl-7/5", null)).toBe(true);
+    expect(linksToProfile("/index.php?title=Special:EditPerson&u=102", null)).toBe(true);
+    expect(linksToProfile(null, "102")).toBe(true);
+    expect(
+      linksToProfile("/index.php?title=Special:EditFamilySearch&action=viewUser&user_name=Van_der_Byl-7", null)
+    ).toBe(false);
+    expect(linksToProfile("/index.php?title=Special:TrustedList&u=102", null)).toBe(false);
   });
 });
 

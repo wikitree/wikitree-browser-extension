@@ -178,8 +178,8 @@ export function compileFacts(facts, { emails = true } = {}) {
     }
 
     const own = new AnchorIndex();
-    fact.tokens.forEach((token) => own.addPhrase(token));
-    fact.dates.forEach((date) => own.add(`${date.y}`, [`${date.y}`]));
+    fact.tokens.forEach((token) => own.addPhrase(token, { kind: "name" }));
+    fact.dates.forEach((date) => own.add(`${date.y}`, [`${date.y}`], { kind: "year" }));
     for (const place of fact.places) {
       own.addPhrase(place);
       const first = place.split(",")[0].trim();
@@ -225,6 +225,33 @@ function cardNames(fact, card) {
   if (!fact?.lastNames?.length) return true;
   const { words } = card();
   return fact.lastNames.some((surname) => surname.every((word) => words.has(word)));
+}
+
+const MONTH_NAME = `(?:${MONTHS.map((m) => `${m}|${m.slice(0, 3)}`).join("|")}|Sept)\\.?`;
+const ORDINAL_DAY = "\\d{1,2}(?:st|nd|rd|th)?";
+// The day and month written before a year: "Jul 4, ", "4 July ", "4th of July, ", "04/07/".
+const DAY_MONTH_BEFORE = new RegExp(
+  `(?:^|[^\\p{L}\\p{N}])(?:${MONTH_NAME}\\s*${ORDINAL_DAY},?\\s*|${ORDINAL_DAY}\\s+(?:of\\s+)?${MONTH_NAME},?\\s*|\\d{1,2}[-./]\\d{1,2}[-./])$`,
+  "iu"
+);
+// The month and day written after a year: "-07-04".
+const MONTH_DAY_AFTER = /^[-./]\d{1,2}[-./]\d{1,2}(?!\d)/;
+// What follows a surname in a WikiTree ID: "-8356" in "Adkins-8356", "-Smith-12" in "Adkins-Smith-12".
+const REST_OF_ID = /^(?:[-_'][\p{L}]+)*-\d+(?![\p{L}\p{N}])/u;
+
+/**
+ * Whether a match of a fact looked for only in its person's context (see the file comment) is to be hidden here.
+ * Not a year that is part of a full date: their own full dates are looked for everywhere, so a full date that
+ * isn't one of them (the day an edit was made, the birth date of their husband) is someone else's. Not a name that
+ * is part of a WikiTree ID: an unlisted profile's ID is looked for everywhere, so this is someone else's ID (their
+ * husband's, with the surname she took from him).
+ */
+function contextApplies({ kind }, text, start, end) {
+  if (kind === "year") {
+    return !DAY_MONTH_BEFORE.test(text.slice(Math.max(0, start - 30), start)) && !MONTH_DAY_AFTER.test(text.slice(end));
+  }
+  if (kind === "name") return !REST_OF_ID.test(text.slice(end, end + 60));
+  return true;
 }
 
 /** Whether a match of a fact looked for everywhere (see the file comment) is to be hidden here. */
@@ -284,9 +311,14 @@ export function findPrivateRanges(
         regex.lastIndex = word.index;
         const match = regex.exec(text);
         if (!match) continue;
-        if (index === compiled.global && !globalApplies(entry, compiled, context, linkedId, readCard)) continue;
+        const end = word.index + match[0].length;
+        if (index === compiled.global) {
+          if (!globalApplies(entry, compiled, context, linkedId, readCard)) continue;
+        } else if (!contextApplies(entry, text, word.index, end)) {
+          continue;
+        }
         if (!privateWords) {
-          ranges.push([word.index, word.index + match[0].length]);
+          ranges.push([word.index, end]);
           continue;
         }
         for (const part of match[0].matchAll(WORDS_IN_MATCH)) {
@@ -374,10 +406,23 @@ export function personInLink(href, dataId, compiled) {
     const numeric = Number(dataId);
     return compiled.byId.has(numeric) ? numeric : 0;
   }
-  if (!href) return null;
+  return isProfileHref(href) ? 0 : null;
+}
+
+/**
+ * Whether a link goes to a profile itself (the profile, its tree widget, its edit page, or a person in the Tree
+ * Apps), not to some other page about them (their Trusted List, their FamilySearch IDs, their changes).
+ */
+export function linksToProfile(href, dataId) {
+  if (dataId && /^\d+$/.test(String(dataId).trim())) return true;
+  return isProfileHref(href);
+}
+
+function isProfileHref(href) {
+  if (!href) return false;
   const decoded = decodeSafely(href);
-  const profile =
+  return (
     /\/(?:wiki|treewidget)\/\p{L}[^/?&#=:]*?-\d+(?=$|[/?#])/u.test(decoded) ||
-    /[?&]title=Special:EditPerson\b/i.test(decoded);
-  return profile ? 0 : null;
+    /[?&]title=Special:EditPerson\b/i.test(decoded)
+  );
 }

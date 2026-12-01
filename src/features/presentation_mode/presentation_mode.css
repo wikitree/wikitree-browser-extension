@@ -78,6 +78,11 @@ html.wbe-pm-check #wbe-pm-badge {
 #wbe-pm-badge .wbe-pm-status {
   color: #555;
   white-space: nowrap;
+  padding-right: 4px;
+}
+
+#wbe-pm-badge .wbe-pm-status:empty {
+  display: none;
 }
 
 #wbe-pm-overlay {
