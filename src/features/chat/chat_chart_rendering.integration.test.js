@@ -112,3 +112,35 @@ test.each([
   );
   expect(sunburst.textContent).toContain(legendText);
 });
+
+// Saved SVG/PNG files carry the key from under the chart (user, 2026-12-02).
+test("a saved descendant chart has its key drawn under it", async () => {
+  const child = (id, name, surname, children = []) => ({ person: { id, wtid: `${surname}-${id}`, name, lnab: surname, surname }, depth: 1, children });
+  const tree = { person: { id: 1, wtid: "Beacall-1", name: "George", lnab: "Beacall", surname: "Beacall" }, depth: 0, children: [child(2, "John", "Beacall", [child(4, "Abraham", "Lakin")]), child(3, "Mary", "Powell")] };
+  const popup = showDescendantChartPopup(tree, { mode: "surname" });
+  const keyLabels = [...popup.querySelectorAll(".wbe-chart-legend span")].map((span) => span.textContent);
+  expect(keyLabels.length).toBeGreaterThan(1);
+  let saved = null;
+  const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
+  URL.createObjectURL = (blob) => { saved = blob; return "blob:test"; };
+  URL.revokeObjectURL = () => {};
+  const noDownload = jest.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  const noCanvas = jest.spyOn(Object.getPrototypeOf(document.createElement("canvas")), "getContext").mockImplementation(() => null);
+  try {
+    popup.querySelector('[data-act="svg"]').click();
+  } finally {
+    URL.createObjectURL = original.create;
+    URL.revokeObjectURL = original.revoke;
+    noDownload.mockRestore();
+    noCanvas.mockRestore();
+  }
+  const markup = await new Promise((resolve) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.readAsText(saved); });
+  if (process.env.WBE_DUMP_SAVED_SVG) require("fs").writeFileSync(process.env.WBE_DUMP_SAVED_SVG, markup);
+  const doc = new DOMParser().parseFromString(markup, "image/svg+xml");
+  const key = doc.querySelector(".wbe-saved-legend");
+  expect(key).not.toBeNull();
+  expect([...key.querySelectorAll("text")].map((text) => text.textContent)).toEqual(keyLabels);
+  expect(key.querySelectorAll("rect").length).toBe(keyLabels.length);
+  const [, , w, h] = doc.documentElement.getAttribute("viewBox").split(" ").map(Number);
+  expect(h).toBeGreaterThan(w); // (the square chart grew to make room)
+});

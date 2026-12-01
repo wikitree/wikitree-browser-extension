@@ -672,11 +672,138 @@ export function addStyleOnce(id, css) {
   document.head.appendChild(style);
 }
 
-function svgMarkup(svgNode) {
+const viewBoxOf = (node) => String(node.getAttribute("viewBox") || "0 0 800 800").trim().split(/[\s,]+/).map(Number);
+
+/** `colour` when it can be seen (not "transparent" or rgba(…, 0)), else "". */
+function seenColour(colour) {
+  const parsed = colour ? d3color(colour) : null;
+  return parsed && parsed.opacity > 0 ? parsed.formatRgb() : "";
+}
+
+/**
+ * The key under a chart (its .wbe-chart-legend), read off the page so a saved SVG or PNG can carry it
+ * (user, 2026-12-02: the saved files were "missing the key at the bottom"). Each swatch is drawn from its
+ * computed style: its colour (or a gradient's first colour), size, rounding and any border or inset ring.
+ */
+export function chartLegendItems(popup) {
+  const legend = popup?.querySelector?.(".wbe-chart-legend");
+  if (!legend) return [];
+  return [...legend.children].flatMap((item) => {
+    const label = item.textContent.replace(/\s+/g, " ").trim();
+    if (!label || getComputedStyle(item).display === "none") return [];
+    const swatch = item.querySelector("i");
+    if (!swatch) return [{ label }];
+    const style = getComputedStyle(swatch);
+    const gradientColour = (style.backgroundImage.match(/rgba?\([^)]*\)|#[0-9a-f]{3,8}\b/i) || [])[0];
+    const borderWidth = style.borderTopStyle !== "none" ? parseFloat(style.borderTopWidth) || 0 : 0;
+    const ring = style.boxShadow.includes("inset") ? style.boxShadow.match(/(rgba?\([^)]*\)).*?([\d.]+)px\s+inset|inset.*?([\d.]+)px\s+(rgba?\([^)]*\))/) : null;
+    const width = parseFloat(style.width) || 12;
+    const height = parseFloat(style.height) || 12;
+    const radius = String(style.borderRadius).includes("%") ? (Math.min(width, height) * parseFloat(style.borderRadius)) / 100 : parseFloat(style.borderRadius) || 0;
+    return [
+      {
+        label,
+        fill: seenColour(style.backgroundColor) || seenColour(gradientColour) || "none",
+        stroke: borderWidth ? seenColour(style.borderTopColor) : ring ? seenColour(ring[1] || ring[4]) : "",
+        strokeWidth: borderWidth || (ring ? parseFloat(ring[2] || ring[3]) || 0 : 0),
+        width: Math.min(width, 24),
+        height: Math.min(height, 16),
+        radius: Math.min(radius, Math.min(width, height) / 2),
+        opacity: parseFloat(style.opacity) || 1,
+      },
+    ];
+  });
+}
+
+let measureContext = null;
+function textWidth(text, fontSize, fontFamily) {
+  if (measureContext === null) measureContext = document.createElement("canvas").getContext?.("2d") || false;
+  if (!measureContext) return text.length * fontSize * 0.56;
+  measureContext.font = `${fontSize}px ${fontFamily}`;
+  return measureContext.measureText(text).width;
+}
+
+/** Draws `items` (from chartLegendItems) in centred rows under the chart in `node`, growing its viewBox to fit. */
+function appendLegend(node, items) {
+  const [x0, y0, w, h] = viewBoxOf(node);
+  if (!items.length || !(w > 0) || !(h > 0)) return;
+  const fontFamily = node.getAttribute("font-family") || "system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif";
+  const fontSize = Math.max(10, Math.round(w / 70));
+  const unit = fontSize / 12;
+  const pad = fontSize * 1.4;
+  const gap = fontSize * 1.3;
+  const rowHeight = fontSize * 1.8;
+  const sized = items.map((item) => {
+    const swatchWidth = item.width ? item.width * unit : 0;
+    const textW = textWidth(item.label, fontSize, fontFamily);
+    return { ...item, swatchWidth, textW, total: swatchWidth + (swatchWidth ? 6 * unit : 0) + textW };
+  });
+  const rows = [[]];
+  let used = 0;
+  sized.forEach((item) => {
+    const row = rows[rows.length - 1];
+    if (row.length && used + gap + item.total > w - 2 * pad) {
+      rows.push([item]);
+      used = item.total;
+    } else {
+      used += (row.length ? gap : 0) + item.total;
+      row.push(item);
+    }
+  });
+  const ns = "http://www.w3.org/2000/svg";
+  const make = (tag, attrs) => {
+    const el = document.createElementNS(ns, tag);
+    Object.entries(attrs).forEach(([key, value]) => el.setAttribute(key, String(typeof value === "number" ? Math.round(value * 10) / 10 : value)));
+    return el;
+  };
+  const group = make("g", { class: "wbe-saved-legend", "font-family": fontFamily, "font-size": fontSize, fill: "#333" });
+  const top = y0 + h + pad / 2;
+  group.appendChild(make("line", { x1: x0 + pad, x2: x0 + w - pad, y1: top, y2: top, stroke: "#e2e6ea", "stroke-width": unit }));
+  rows.forEach((row, index) => {
+    const rowWidth = row.reduce((sum, item) => sum + item.total, 0) + gap * (row.length - 1);
+    let x = x0 + (w - rowWidth) / 2;
+    const midY = top + pad / 2 + rowHeight * (index + 0.5);
+    row.forEach((item) => {
+      if (item.swatchWidth) {
+        const height = item.height * unit;
+        const inset = (item.strokeWidth || 0) * unit;
+        const rect = make("rect", {
+          x: x + inset / 2,
+          y: midY - height / 2 + inset / 2,
+          width: Math.max(item.swatchWidth - inset, 0.5),
+          height: Math.max(height - inset, 0.5),
+          rx: item.radius * unit,
+          fill: item.fill,
+        });
+        if (item.stroke && inset) {
+          rect.setAttribute("stroke", item.stroke);
+          rect.setAttribute("stroke-width", String(Math.round(inset * 10) / 10));
+        }
+        if (item.opacity < 1) rect.setAttribute("opacity", item.opacity);
+        group.appendChild(rect);
+        x += item.swatchWidth + 6 * unit;
+      }
+      // (a baseline offset rather than dominant-baseline, which some SVG editors ignore)
+      const text = make("text", { x, y: midY + fontSize * 0.35 });
+      text.textContent = item.label;
+      group.appendChild(text);
+      x += item.textW + gap;
+    });
+  });
+  node.appendChild(group);
+  const newHeight = h + pad + rows.length * rowHeight;
+  node.setAttribute("viewBox", `${x0} ${y0} ${w} ${newHeight}`);
+  const heightAttr = node.getAttribute("height");
+  if (heightAttr && /^[\d.]+(px)?$/.test(heightAttr)) node.setAttribute("height", String(Math.round((parseFloat(heightAttr) * newHeight) / h)));
+}
+
+function svgMarkup(svgNode, legend = []) {
   const node = svgNode.cloneNode(true);
   node.querySelector("g")?.removeAttribute("transform");
   node.setAttribute("style", "background:#ffffff");
-  return new XMLSerializer().serializeToString(node);
+  appendLegend(node, legend);
+  const [, , w, h] = viewBoxOf(node);
+  return { markup: new XMLSerializer().serializeToString(node), w, h };
 }
 
 function download(name, href) {
@@ -695,16 +822,18 @@ export function downloadBlob(name, blob) {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
-/** Saves the chart as "svg" or "png" (2400px wide, white background). The first <g> is the zoom layer and is reset. */
-export function saveChart(svgNode, fileBase, format) {
-  const markup = svgMarkup(svgNode);
+/**
+ * Saves the chart as "svg" or "png" (2400px wide, white background). The first <g> is the zoom layer and is reset.
+ * legend: the key to draw under it (chartLegendItems).
+ */
+export function saveChart(svgNode, fileBase, format, { legend = [] } = {}) {
+  const { markup, w, h } = svgMarkup(svgNode, legend);
   if (format === "svg") {
     const url = URL.createObjectURL(new Blob([markup], { type: "image/svg+xml" }));
     download(`${fileBase}.svg`, url);
     setTimeout(() => URL.revokeObjectURL(url), 2000);
     return;
   }
-  const [, , w, h] = String(svgNode.getAttribute("viewBox") || "0 0 800 800").split(" ").map(Number);
   const scale = 2400 / w;
   const image = new Image();
   image.onload = () => {
@@ -781,7 +910,7 @@ export function handleChartPopupButton(popup, button, { svg, fileBase, links, ro
   }
   if ((action === "svg" || action === "png") && svg) {
     const node = typeof svg === "function" ? svg() : svg;
-    if (node) saveChart(node, typeof fileBase === "function" ? fileBase() : fileBase, action);
+    if (node) saveChart(node, typeof fileBase === "function" ? fileBase() : fileBase, action, { legend: chartLegendItems(popup) });
     return true;
   }
   return false;
