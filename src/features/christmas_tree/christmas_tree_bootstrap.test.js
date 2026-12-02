@@ -10,7 +10,7 @@ function bootOn(date, saved) {
       sync: {
         get: (keys, callback) => callback(Object.fromEntries(keys.filter((k) => k in sync).map((k) => [k, sync[k]]))),
         set: (items) => Object.assign(sync, items),
-        remove: (key) => delete sync[key],
+        remove: (keys) => [keys].flat().forEach((key) => delete sync[key]),
       },
     },
   };
@@ -52,9 +52,9 @@ test("on, Orthodox Christmas (7 January): still loads", () => {
   });
 });
 
-test("8 January: switched off, unmarked, and its scans cleared", () => {
+test("8 January: switched off (back to the default, so it's on again next December), unmarked, scans cleared", () => {
   expect(bootOn(new Date(2027, 0, 8, 0, 1), { christmasTree: true, christmasTree_onAtChristmas: true })).toEqual({
-    sync: { christmasTree: false },
+    sync: {},
     loaded: false,
     cleared: true,
   });
@@ -68,10 +68,46 @@ test("switched back on after that: it loads, and nothing is changed", () => {
   });
 });
 
-test("off in December: nothing is written or cleared (the scans are kept for the season)", () => {
-  expect(bootOn(new Date(2026, 11, 20), {})).toEqual({ sync: {}, loaded: false, cleared: false });
+test("never switched, December: on by default, so it loads and is marked", () => {
+  expect(bootOn(new Date(2026, 11, 1, 0, 1), {})).toEqual({
+    sync: { christmasTree_onAtChristmas: true },
+    loaded: true,
+    cleared: false,
+  });
 });
 
-test("never switched on, out of season: nothing is written, and any old scans are cleared", () => {
+test("never switched, 8 January: switched off, back to the default", () => {
+  expect(bootOn(new Date(2027, 0, 8, 0, 1), { christmasTree_onAtChristmas: true })).toEqual({
+    sync: {},
+    loaded: false,
+    cleared: true,
+  });
+});
+
+test("switched off in December: nothing is written or cleared (the scans are kept for the season)", () => {
+  expect(bootOn(new Date(2026, 11, 20), { christmasTree: false })).toEqual({
+    sync: { christmasTree: false },
+    loaded: false,
+    cleared: false,
+  });
+});
+
+test("switched off in December after it was marked: on 8 January it stays off, unmarked", () => {
+  expect(bootOn(new Date(2027, 0, 8, 0, 1), { christmasTree: false, christmasTree_onAtChristmas: true })).toEqual({
+    sync: { christmasTree: false },
+    loaded: false,
+    cleared: true,
+  });
+});
+
+test("switched off, next December: stays off", () => {
+  expect(bootOn(new Date(2027, 11, 20), { christmasTree: false })).toEqual({
+    sync: { christmasTree: false },
+    loaded: false,
+    cleared: false,
+  });
+});
+
+test("never switched, out of season: off by default; nothing is written, and any old scans are cleared", () => {
   expect(bootOn(new Date(2026, 10, 20), {})).toEqual({ sync: {}, loaded: false, cleared: true });
 });
