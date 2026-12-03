@@ -4,7 +4,7 @@
 // A door is done when a Re-check shows its job is no longer needed. No API calls or page code here (tested in
 // christmas_tree_doors.test.js).
 //
-// A door: { door, Id, Name, LongName, years, Degrees, job, swapped, swappedFrom, done }. job "folk" is a Christmas folk
+// A door: { door, Id, Name, LongName, years, Degrees, job, swapped, swappedFrom, swappedOut, done }. job "folk" is a Christmas folk
 // relative, given when nobody is left who needs help; job "empty" (Id null) means there was nobody at all to give. Both
 // are done once opened.
 import { GROUP_BY_KEY, needsHelp } from "./christmas_tree_data";
@@ -49,12 +49,15 @@ export function jobFor(groups) {
   return best;
 }
 
+/** Everyone swapped out of this door (swappedFrom alone on doors saved before swaps were unlimited). */
+const swappedOutOf = (door) => door.swappedOut || (door.swappedFrom != null ? [door.swappedFrom] : []);
+
 /** The Ids already given to a door, including anyone swapped out of one. */
-function usedIds(doors) {
+function usedIds(doors, { withSwapped = true } = {}) {
   const used = new Set();
   for (const door of doors || []) {
     if (door.Id != null) used.add(String(door.Id));
-    if (door.swappedFrom != null) used.add(String(door.swappedFrom));
+    if (withSwapped) for (const id of swappedOutOf(door)) used.add(String(id));
   }
   return used;
 }
@@ -69,12 +72,21 @@ const shuffleKey = (person) => Math.imul(Number(person.Id) || 0, 2654435761) >>>
  * given least so far (quickest first, on a tie), among the jobs someone still needs. Within that job, closest relatives
  * first, then those the member manages, then a fixed shuffle (not by name, or the watchlist's doors would all be
  * Aarons and Abrahams). Someone who needs more than one kind of help can be given any of
- * them. Nobody is given twice. When nobody is left who needs help, a Christmas folk relative instead. With
+ * them. Nobody is given twice, and anyone swapped out stays out while there's someone else who needs help (swaps
+ * are unlimited, so they'd use everyone up). When nobody is left who needs help, a Christmas folk relative instead. With
  * `folkFirst` (the Christmas Day door), a Christmas folk relative if there is one: a present, not a job.
  * Returns { person, job } or null.
  */
 export function pickForDoor(people, doors, { folkFirst = false } = {}) {
-  const used = usedIds(doors);
+  const pick = pickFrom(people, doors, usedIds(doors), folkFirst);
+  if (pick && pick.job !== FOLK_JOB) return pick;
+  if (folkFirst && pick) return pick;
+  // Nobody new who needs help: those swapped out come back
+  const again = pickFrom(people, doors, usedIds(doors, { withSwapped: false }), folkFirst);
+  return again && again.job !== FOLK_JOB ? again : pick;
+}
+
+function pickFrom(people, doors, used, folkFirst) {
   const unused = (people || []).filter((person) => !used.has(String(person.Id)));
   const folk = unused
     .filter((person) => (person.groups || []).includes("christmas"))
@@ -139,20 +151,26 @@ export function openDoor(doors, number, people, date = new Date()) {
   return { doors: byNumber([...current, door]), door };
 }
 
-/** True if this door can still be swapped: open, not done, not a Christmas folk door, and not swapped before. */
-export const canSwap = (door) => Boolean(door) && !door.swapped && !door.done && door.Id != null;
+/** True if this door can be swapped: open, not done, and not a Christmas folk door. As often as the member likes. */
+export const canSwap = (door) => Boolean(door) && !door.done && door.Id != null;
 
 /**
- * Swap the person behind door `number` for the next one (once per door). The person swapped out isn't given to
- * another door. Returns { doors, door }; unchanged if it can't be swapped or there's nobody else.
+ * Swap the person behind door `number` for the next one, as many times as the member likes. Anyone swapped out
+ * stays out while there's someone new; once everyone has been seen, they come round again (never the person just
+ * swapped out). Returns { doors, door }; unchanged if it can't be swapped or there's nobody else who needs help.
  */
 export function swapDoor(doors, number, people) {
   const current = doors || [];
   const old = current.find((door) => door.door === number);
   if (!canSwap(old)) return { doors: current, door: old || null };
+  // The door still holds old.Id here, so the person just swapped out can't come straight back
   const pick = pickForDoor(people, current);
   if (!pick || pick.job === FOLK_JOB) return { doors: current, door: old };
-  const door = makeDoor(number, pick, { swapped: true, swappedFrom: old.Id });
+  const earlier = swappedOutOf(old).filter((id) => String(id) !== String(old.Id));
+  // Gone round to someone swapped out before: this door starts a fresh round
+  const back = earlier.some((id) => String(id) === String(pick.person.Id));
+  const swappedOut = back ? [old.Id] : [...earlier, old.Id];
+  const door = makeDoor(number, pick, { swapped: true, swappedFrom: old.Id, swappedOut });
   return { doors: byNumber(current.map((d) => (d.door === number ? door : d))), door };
 }
 

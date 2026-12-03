@@ -104,9 +104,11 @@ describe("pickForDoor", () => {
     expect(pickForDoor(people, []).person.Id).toBe(2);
   });
 
-  test("nobody twice, including anyone swapped out", () => {
-    const people = [slim(1, ["ghost"]), slim(2, ["ghost"])];
-    expect(pickForDoor(people, [{ Id: 2, swappedFrom: 1 }])).toBe(null);
+  test("nobody twice; anyone swapped out only when nobody new is left", () => {
+    const people = [slim(1, ["ghost"]), slim(2, ["ghost"]), slim(3, ["ghost"])];
+    expect(pickForDoor(people, [{ Id: 2, swappedFrom: 1 }]).person.Id).toBe(3);
+    expect(pickForDoor(people, [{ Id: 2, swappedOut: [1] }, { Id: 3 }]).person.Id).toBe(1);
+    expect(pickForDoor(people, [{ Id: 1 }, { Id: 2 }, { Id: 3 }])).toBe(null);
   });
 
   test("Christmas folk when nobody is left who needs help", () => {
@@ -157,16 +159,44 @@ describe("openDoor", () => {
 });
 
 describe("swapDoor", () => {
+  test("as many times as you like, going round when everyone has been seen", () => {
+    const people = [slim(1, ["ghost"]), slim(2, ["ghost"]), slim(3, ["ghost"])];
+    let { doors, door } = openDoor([], 1, people, DEC_3);
+    const seen = [door.Id];
+    for (let i = 0; i < 7; i++) {
+      const before = door.Id;
+      ({ doors, door } = swapDoor(doors, 1, people));
+      expect(door.Id).not.toBe(before);
+      seen.push(door.Id);
+    }
+    // The first round meets everyone before anyone comes back
+    expect(new Set(seen.slice(0, 3)).size).toBe(3);
+    expect(doors).toHaveLength(1);
+  });
+
+  test("swapped-out people come back for other doors when nobody else is left", () => {
+    const people = [slim(1, ["ghost"]), slim(2, ["ghost"])];
+    let { doors, door } = openDoor([], 1, people, DEC_3);
+    ({ doors } = swapDoor(doors, 1, people));
+    expect(openDoor(doors, 2, people, DEC_3).door.Id).toBe(door.Id);
+  });
+
+  test("a door saved before swaps were unlimited can be swapped again", () => {
+    const people = [slim(1, ["ghost"]), slim(2, ["ghost"]), slim(3, ["ghost"])];
+    const old = [{ door: 1, Id: 2, job: "ghost", swapped: true, swappedFrom: 1, done: false }];
+    const { door } = swapDoor(old, 1, people);
+    expect(door).toMatchObject({ Id: 3, swappedOut: [1, 2] });
+  });
+
   const people = [slim(1, ["ghost"]), slim(2, ["ghost"]), slim(3, ["ghost"]), slim(4, ["christmas"])];
 
-  test("once per door, and the swapped-out person isn't given again", () => {
+  test("the swapped-out person isn't given again while there's someone new", () => {
     const { doors, door } = openDoor([], 1, people, DEC_3);
     const swapped = swapDoor(doors, 1, people);
     expect(swapped.door).toMatchObject({ door: 1, swapped: true, swappedFrom: door.Id });
     expect([1, 2, 3]).toContain(swapped.door.Id);
     expect(swapped.door.Id).not.toBe(door.Id);
-    expect(canSwap(swapped.door)).toBe(false);
-    expect(swapDoor(swapped.doors, 1, people).door.Id).toBe(swapped.door.Id);
+    expect(canSwap(swapped.door)).toBe(true);
     // Door 2 gets the third ghost: neither the swapped-out person nor the one now behind door 1
     const third = [1, 2, 3].find((id) => id !== door.Id && id !== swapped.door.Id);
     expect(openDoor(swapped.doors, 2, people, DEC_3).door.Id).toBe(third);
