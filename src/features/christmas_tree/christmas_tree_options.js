@@ -8,7 +8,7 @@ registerFeature({
   name: "Christmas Tree",
   id: "christmasTree",
   description:
-    "Your CC7 or watchlist drawn as a Christmas tree: lit where profiles are in good shape, dark where they need " +
+    "Your CC7, watchlist or ancestors drawn as a Christmas tree: lit where profiles are in good shape, dark where they need " +
     "help (no dates, no death date, unsourced, no parents, or not connected). Each day in December an Advent door " +
     "gives you one profile and one small job; do the job and a light comes on. Choose Christmas Tree in the Find " +
     "menu. It's on by default from 1 December and switches itself off after Orthodox Christmas (7 January); switch it " +

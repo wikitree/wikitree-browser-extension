@@ -1,4 +1,4 @@
-// Reading a member's CC7 or watchlist for the seasonal trees (Haunted Tree, Christmas Tree). Each caller passes its
+// Reading a member's CC7, watchlist or ancestors for the seasonal trees (Haunted Tree, Christmas Tree). Each caller passes its
 // own app ID (for the apps login) and the getPeople fields it needs.
 import { WikiTreeAPI } from "../../core/API/WikiTreeAPI";
 import { readAllPages } from "./seasonal_paging";
@@ -6,10 +6,23 @@ import { readAllPages } from "./seasonal_paging";
 export const PAGE_SIZE = 1000;
 
 /** The whole CC7 (degrees 1 to 7), a page of 1,000 at a time. onProgress(read). */
-export async function fetchCC7(appId, userNumId, fields, onProgress = () => {}) {
+export const fetchCC7 = (appId, userNumId, fields, onProgress) =>
+  fetchAround(appId, userNumId, fields, { nuclear: 7 }, onProgress);
+
+/**
+ * The member's ancestors, `generations` back (getPeople allows 25), a page of 1,000 at a time. Each has Meta.Degrees,
+ * their generation (1: parents). getPeople also stops at a total of about 10,000 (live, 2026-12-03: Windsor-1 sent
+ * 10,873, generations 1 to 18, then "Maximum number of profiles exceeded" for generation 19), so a very deep tree
+ * comes back without its oldest generations. onProgress(read).
+ */
+export const fetchAncestors = (appId, userNumId, fields, generations, onProgress) =>
+  fetchAround(appId, userNumId, fields, { ancestors: generations, minGeneration: 1 }, onProgress);
+
+/** getPeople around the member (options: nuclear, ancestors…), every page, without the member themselves. */
+async function fetchAround(appId, userNumId, fields, around, onProgress = () => {}) {
   const people = [];
   for (let start = 0; ; start += PAGE_SIZE) {
-    const options = { nuclear: 7, start, limit: PAGE_SIZE };
+    const options = { ...around, start, limit: PAGE_SIZE };
     const [status, , page] = await WikiTreeAPI.getPeople(appId, userNumId, fields, options);
     if (status == null) throw new Error("No answer from the WikiTree API.");
     const more = status.startsWith("Maximum number of profiles");

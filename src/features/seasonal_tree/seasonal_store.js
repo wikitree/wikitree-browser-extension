@@ -1,4 +1,4 @@
-// A seasonal tree's saved scans in IndexedDB, one record per member for each list ("cc7" or "watchlist"). Each tree
+// A seasonal tree's saved scans in IndexedDB, one record per member for each list ("cc7", "watchlist", "ancestors"). Each tree
 // (Haunted Tree, Christmas Tree) makes its own store with its own database and localStorage names. Anything going
 // wrong here just means the member scans again.
 //
@@ -8,14 +8,15 @@
 
 const STORE = "trees";
 
-// The CC7's key is just the member's Id
-const keyFor = (userNumId, source) => (source === "watchlist" ? `${userNumId}:watchlist` : String(userNumId));
+// The CC7's key is just the member's Id; the other lists' add the list ("123:watchlist")
+const keyFor = (userNumId, source) => (!source || source === "cc7" ? String(userNumId) : `${userNumId}:${source}`);
 
 /**
  * { load, save, lastSource, rememberSource, clearIfSaved } for one tree.
- * dbName: its IndexedDB database; savedFlag and sourceKey: its localStorage keys.
+ * dbName: its IndexedDB database; savedFlag and sourceKey: its localStorage keys; sources: its lists, the first the
+ * default.
  */
-export function createTreeStore({ dbName, savedFlag, sourceKey }) {
+export function createTreeStore({ dbName, savedFlag, sourceKey, sources = ["cc7", "watchlist"] }) {
   function openDb() {
     return new Promise((resolve) => {
       if (typeof indexedDB === "undefined") return resolve(null);
@@ -81,12 +82,13 @@ export function createTreeStore({ dbName, savedFlag, sourceKey }) {
       }
     },
 
-    /** The list the member last looked at: "cc7" (the default) or "watchlist". */
+    /** The list the member last looked at, or the first of `sources`. */
     lastSource() {
       try {
-        return localStorage.getItem(sourceKey) === "watchlist" ? "watchlist" : "cc7";
+        const source = localStorage.getItem(sourceKey);
+        return sources.includes(source) ? source : sources[0];
       } catch (error) {
-        return "cc7";
+        return sources[0];
       }
     },
 

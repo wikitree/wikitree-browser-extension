@@ -1,4 +1,5 @@
 import {
+  ancestorWord,
   CHRISTMAS_FIELDS,
   christmasFromScan,
   christmasDay,
@@ -65,6 +66,9 @@ describe("christmasGroups", () => {
     expect(christmasGroups(person({ Connected: 0 }), YEAR, "cc7")).toEqual([]);
     expect(christmasGroups(person({ Connected: 0 }), YEAR, "watchlist")).toEqual(["lonewolf"]);
     expect(groupsFor("cc7")).not.toContain("lonewolf");
+    // The member's ancestors are connected through the member
+    expect(christmasGroups(person({ Connected: 0 }), YEAR, "ancestors")).toEqual([]);
+    expect(groupsFor("ancestors")).not.toContain("lonewolf");
   });
 
   test("Christmas folk: born or died on 25 December", () => {
@@ -113,6 +117,57 @@ describe("rows", () => {
       "1800",
       "1700",
       "early",
+    ]);
+  });
+
+  test("ancestors: a generation each up to 7, then bands; parents at the top", () => {
+    const gen = (n) => rowOf(person({ Meta: { Degrees: n } }), "ancestors");
+    expect([1, 2, 7, 8, 10, 11, 14, 15, 25].map(gen)).toEqual([
+      "1",
+      "2",
+      "7",
+      "8-10",
+      "8-10",
+      "11-14",
+      "11-14",
+      "15-25",
+      "15-25",
+    ]);
+    expect(gen(26)).toBe("undated");
+    expect(rowOf(person({ Meta: {} }), "ancestors")).toBe("undated");
+    expect(rowOrder({ "15-25": 3, 2: 4, 1: 2, "8-10": 9, 3: 0, undated: 1 }, "ancestors")).toEqual([
+      "1",
+      "2",
+      "8-10",
+      "15-25",
+      "undated",
+    ]);
+  });
+
+  test("ancestors' labels", () => {
+    expect(rowLabel("1", "ancestors")).toBe("Parents");
+    expect(rowLabel("2", "ancestors")).toBe("Grandparents");
+    expect(rowLabel("3", "ancestors")).toBe("Great-grandparents");
+    expect(rowLabel("4", "ancestors")).toBe("2× great-grandparents");
+    expect(rowLabel("8-10", "ancestors")).toBe("6×–8× great-grandparents");
+    expect(rowLabel("15-25", "ancestors")).toBe("13×–23× great-grandparents");
+    expect(rowLabel("undated", "ancestors")).toBe("Other ancestors");
+    expect(ancestorWord(1)).toBe("parent");
+    expect(ancestorWord(5)).toBe("3× great-grandparent");
+  });
+
+  test("an ancestors scan counts each row and keeps those who need help", () => {
+    const scanned = [
+      person({ Id: 1, Meta: { Degrees: 1 } }),
+      person({ Id: 2, Meta: { Degrees: 1 }, Father: 0, Mother: 0 }),
+      person({ Id: 3, Meta: { Degrees: 9 }, Connected: 0 }),
+    ];
+    const { rows, people } = christmasFromScan(scanned, YEAR, "ancestors", MEMBER);
+    expect(rows).toEqual({ 1: 2, "8-10": 1 });
+    expect(people.map((p) => [p.Id, p.row, p.groups])).toEqual([[2, "1", ["headless"]]]);
+    expect(treeRows(rows, people, "ancestors").map((r) => [r.label, r.lit, r.total])).toEqual([
+      ["Parents", 1, 2],
+      ["6×–8× great-grandparents", 1, 1],
     ]);
   });
 
