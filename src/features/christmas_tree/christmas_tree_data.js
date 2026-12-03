@@ -87,11 +87,18 @@ export const groupsFor = (source) =>
 
 export const needsHelp = (groups) => (groups || []).some((key) => SCORED.has(key));
 
+// {{Invited}} (plain, Declined or No-Response) asks everyone not to add anything to the profile (Template:Invited)
+const isInvited = (person) =>
+  Array.isArray(person?.Templates) && person.Templates.some((t) => /^\s*invited\s*$/i.test(t?.name || ""));
+
+/** Profiles left out altogether: WikiTree's project accounts, and invitees whose profiles mustn't be added to. */
+export const isHandsOff = (person) => isProjectAccount(person) || isInvited(person);
+
 const isChristmasDay = (date) => /^\d{4}-12-25$/.test(String(date || ""));
 
 /** The keys of the groups a getPeople person falls into (empty if none) for this list ("cc7" or "watchlist"). */
 export function christmasGroups(person, thisYear, source = "cc7") {
-  if (isProjectAccount(person)) return [];
+  if (isHandsOff(person)) return [];
   const keys = groupsFor(source);
   const groups = hauntedGroups(person, thisYear, keys);
   if (isChristmasDay(person.BirthDate) || isChristmasDay(person.DeathDate)) groups.push("christmas");
@@ -174,7 +181,7 @@ export function christmasFromScan(scanned, thisYear, source, memberId) {
   const rows = {};
   const people = [];
   for (const person of scanned) {
-    if (isProjectAccount(person)) continue;
+    if (isHandsOff(person)) continue;
     const row = rowOf(person, source);
     rows[row] = (rows[row] || 0) + 1;
     const groups = christmasGroups(person, thisYear, source);
@@ -195,7 +202,8 @@ function byIdOf(people) {
 
 /**
  * Re-check: the kept people against fresh getPeople results for just their Ids. Returns { people, fixed }: people as
- * they are now (anyone put right and not Christmas folk drops out; anyone not sent back is kept as they were), and
+ * they are now (anyone put right and not Christmas folk drops out, as does anyone now hands off; anyone not sent back
+ * is kept as they were), and
  * fixed, the Ids of those who needed help before and don't now. Rows keep the rows they were on.
  */
 export function recheckChristmas(previous, fresh, thisYear, source, memberId) {
@@ -211,6 +219,7 @@ export function recheckChristmas(previous, fresh, thisYear, source, memberId) {
     }
     if (seen.has(String(person.Id))) continue;
     seen.add(String(person.Id));
+    if (isHandsOff(person)) continue; // given {{Invited}} since: dropped, not put right
     const groups = christmasGroups(person, thisYear, source);
     if (needsHelp(before.groups) && !needsHelp(groups)) fixed.push(String(before.Id));
     if (groups.length)
@@ -232,7 +241,7 @@ export function putRight(previous, fresh, thisYear, source = "cc7") {
   for (const before of previous || []) {
     if (!needsHelp(before.groups)) continue;
     const person = freshById.get(String(before.Id));
-    if (!person || needsHelp(christmasGroups(person, thisYear, source))) continue;
+    if (!person || isHandsOff(person) || needsHelp(christmasGroups(person, thisYear, source))) continue;
     right.push({
       ...slimPerson(person, before.groups.filter((key) => SCORED.has(key)), before.Degrees),
       row: before.row,

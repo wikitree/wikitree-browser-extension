@@ -110,7 +110,11 @@
   color: #b3202f !important;
 }
 #christmasTree .ct-error {
-  color: #a00;
+  color: inherit;
+}
+#christmasTree .ct-error-detail {
+  color: #777;
+  font-size: 0.85em;
 }
 #christmasTree .ct-working::before {
   content: "✨ ";

@@ -458,7 +458,10 @@ function showWorking(popup, text) {
 
 function showError(popup, error, source) {
   body(popup).append(
-    $("<p class='ct-error'>").text(`The lights wouldn't come on: ${error?.message || error}. Try again later.`),
+    $("<p class='ct-error'>").append(
+      "The lights are having a little rest just now. Nothing's lost: please try again in a while. ",
+      $("<small class='ct-error-detail'>").text(`(${error?.message || error})`)
+    ),
     $("<p>").append(button("Try again", `Read ${SOURCES[source].your} again`, () => run(popup, "scan", source)))
   );
 }
@@ -657,7 +660,7 @@ function doorPanel(popup, record, source, number, note, effect) {
       panel.append(
         $("<p class='ct-swap'>").append(
           $(`<button type="button" class="ct-link-button">↻ Pick someone else</button>`)
-            .attr("title", "Swap this person for someone else (once for each door)")
+            .attr("title", "Swap this person for someone else (as often as you like)")
             .on("click", async () => {
               if (busy) return;
               const { doors } = swapDoor(record.doors, number, record.people);
@@ -669,19 +672,18 @@ function doorPanel(popup, record, source, number, note, effect) {
       );
     }
   }
-  if (door.swappedFrom != null) panel.append($("<p class='ct-meaning'>").text("Swapped once."));
   if (note) panel.append($("<p class='ct-door-note' role='status'>").text(note));
   return panel;
 }
 
-/** What "Not yet" says: what WikiTree still shows, what's often missed, and that the apps database can lag. */
+/** What "Not yet" says, thanks first: what WikiTree still shows, what's often missed, and that the apps database can lag. */
 function notYetNote(job) {
   const group = GROUP_BY_KEY[job];
   return [
-    group ? `Not yet: WikiTree still shows "${group.meaning.replace(/\.$/, "")}".` : "Not yet.",
+    "Thank you! Nearly there.",
+    group ? `WikiTree still shows "${group.meaning.replace(/\.$/, "")}".` : "",
     group?.notYet,
-    "If you've only just saved, please try again in a few minutes. The apps database may be a little behind the main " +
-      "database.",
+    "If you've only just saved, it can take a few minutes to catch up, so do try again shortly.",
   ]
     .filter(Boolean)
     .join(" ");
@@ -711,7 +713,7 @@ async function checkOneDoor(popup, record, source, number) {
     const note = done
       ? ""
       : !fresh.length
-      ? "Couldn't read that profile just now. Try again in a minute."
+      ? "WikiTree didn't answer just now. Give it a minute and try again."
       : notYetNote(door.job);
     const effect = done
       ? {
@@ -725,7 +727,7 @@ async function checkOneDoor(popup, record, source, number) {
     showRecord(popup, next, source, { door: number, note, fx: effect });
   } catch (error) {
     console.error("Christmas Tree:", error);
-    showRecord(popup, record, source, { door: number, note: `That didn't work: ${error?.message || error}` });
+    showRecord(popup, record, source, { door: number, note: "Something got in the way just then. Nothing's lost: please try again in a minute." });
   } finally {
     busy = false;
   }
@@ -894,7 +896,7 @@ function clickStar(popup, star) {
     }
   } else {
     sound.notYet();
-    if (motionOn()) fx.toast(popup[0], "The star lights when every door so far is done.", { near: star, ms: 2600 });
+    if (motionOn()) fx.toast(popup[0], "Every door you finish lights the tree. Finish all the doors so far, and the star shines too ✨", { near: star, ms: 2600 });
   }
 }
 

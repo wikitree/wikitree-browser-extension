@@ -47,6 +47,20 @@ describe("christmasGroups", () => {
     expect(christmasGroups(person({ BirthDate: "1900-10-31" }), YEAR)).toEqual([]);
   });
 
+  test("invitees' profiles are left alone, whatever the {{Invited}} parameter", () => {
+    const unsourcedOrphan = { Father: 0, Mother: 0, Connected: 0 };
+    // Plain, Declined and No-Response, as the API sends them
+    for (const params of [{}, { Declined: "" }, { "No-Response": "" }]) {
+      const invited = person({ ...unsourcedOrphan, Templates: [{ name: "Unsourced" }, { name: " invited ", params }] });
+      expect(christmasGroups(invited, YEAR, "watchlist")).toEqual([]);
+    }
+    expect(christmasGroups(person({ BirthDate: "1980-12-25", Templates: [{ name: "Invited" }] }), YEAR)).toEqual([]);
+    // Other templates that merely start with "Invited" aren't it
+    expect(christmasGroups(person({ Father: 0, Mother: 0, Templates: [{ name: "Invited Guest" }] }), YEAR)).toEqual([
+      "headless",
+    ]);
+  });
+
   test("Lone wolves only in the watchlist", () => {
     expect(christmasGroups(person({ Connected: 0 }), YEAR, "cc7")).toEqual([]);
     expect(christmasGroups(person({ Connected: 0 }), YEAR, "watchlist")).toEqual(["lonewolf"]);
@@ -169,6 +183,23 @@ describe("scans", () => {
     const result = recheckChristmas(before, fresh, YEAR, "cc7", MEMBER);
     expect(result.people.map((p) => [p.Id, p.row, p.Degrees])).toEqual([[10, "3", 3]]);
     expect(result.fixed).toEqual([]);
+  });
+});
+
+describe("invitees in scans", () => {
+  const invited = (fields) =>
+    person({ Father: 0, Mother: 0, Templates: [{ name: "Invited", params: { "No-Response": "" } }], ...fields });
+
+  test("a scan leaves them out of the people and the rows' totals", () => {
+    const scanned = [person({ Id: 1, Name: "A-1" }), invited({ Id: 2, Name: "B-2" })];
+    expect(christmasFromScan(scanned, YEAR, "cc7", MEMBER)).toEqual({ rows: { 2: 1 }, people: [] });
+  });
+
+  test("given {{Invited}} since the last scan: dropped on a re-check, but not put right", () => {
+    const before = [{ Id: 2, Name: "B-2", groups: ["headless"], row: "2", Degrees: 2 }];
+    const fresh = [invited({ Id: 2, Name: "B-2" })];
+    expect(recheckChristmas(before, fresh, YEAR, "cc7", MEMBER)).toEqual({ people: [], fixed: [] });
+    expect(putRight(before, fresh, YEAR, "cc7")).toEqual([]);
   });
 });
 
