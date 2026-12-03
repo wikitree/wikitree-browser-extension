@@ -81,9 +81,12 @@ export const GROUPS = [
 export const GROUP_BY_KEY = Object.fromEntries(GROUPS.map((group) => [group.key, group]));
 const SCORED = new Set(GROUPS.filter((group) => group.scored).map((group) => group.key));
 
-/** The groups looked for in a list: as Haunted Tree, everyone in a CC7 is connected, so no Lone wolves there. */
+/**
+ * The groups looked for in a list: as Haunted Tree, everyone in a CC7 is connected, so no Lone wolves there; nor among
+ * the member's ancestors, who are connected through the member.
+ */
 export const groupsFor = (source) =>
-  GROUPS.map((group) => group.key).filter((k) => source !== "cc7" || k !== "lonewolf");
+  GROUPS.map((group) => group.key).filter((k) => source === "watchlist" || k !== "lonewolf");
 
 export const needsHelp = (groups) => (groups || []).some((key) => SCORED.has(key));
 
@@ -96,7 +99,7 @@ export const isHandsOff = (person) => isProjectAccount(person) || isInvited(pers
 
 const isChristmasDay = (date) => /^\d{4}-12-25$/.test(String(date || ""));
 
-/** The keys of the groups a getPeople person falls into (empty if none) for this list ("cc7" or "watchlist"). */
+/** The keys of the groups a getPeople person falls into (empty if none) for this list ("cc7", "watchlist" or "ancestors"). */
 export function christmasGroups(person, thisYear, source = "cc7") {
   if (isHandsOff(person)) return [];
   const keys = groupsFor(source);
@@ -111,6 +114,23 @@ export const UNDATED_ROW = "undated";
 export const EARLY_ROW = "early"; // the watchlist's "Before 1500"
 const EARLY_CENTURY = 1500;
 
+// The ancestors read: as many generations as getPeople sends (it says "Maximum ancestor generations = 25")
+export const ANCESTOR_GENERATIONS = 25;
+// The ancestors' rows: a generation each for parents to 5× great-grandparents, then three bands, so the tree isn't
+// 25 tiers tall. [first, last] generation; 1 is the parents.
+const ANCESTOR_BANDS = [[1, 1], [2, 2], [3, 3], [4, 4], [5, 5], [6, 6], [7, 7], [8, 10], [11, 14], [15, ANCESTOR_GENERATIONS]];
+const bandKey = ([first, last]) => (first === last ? String(first) : `${first}-${last}`);
+const bandOf = (key) => ANCESTOR_BANDS.find((band) => bandKey(band) === key);
+
+/** An ancestor `generation` back, 1 being a parent: "parent", "grandparent", "great-grandparent", "2× great-grandparent". */
+export function ancestorWord(generation) {
+  const n = Number(generation);
+  if (n === 1) return "parent";
+  if (n === 2) return "grandparent";
+  if (n === 3) return "great-grandparent";
+  return `${n - 2}× great-grandparent`;
+}
+
 function birthYear(person) {
   const year = /^(\d{4})/.exec(String(person.BirthDate || ""));
   if (year && year[1] !== "0000") return Number(year[1]);
@@ -120,12 +140,14 @@ function birthYear(person) {
 
 /**
  * The row a person is on. CC7: their degree, 1 to 7 (as a string). Watchlist: the century they were born in ("1800"),
- * "early" before 1500, or "undated".
+ * "early" before 1500, or "undated". Ancestors: their generation ("3") or band of generations ("8-10").
  */
 export function rowOf(person, source = "cc7") {
-  if (source === "cc7") {
-    const degrees = Number(person.Meta?.Degrees ?? person.Degrees);
-    return degrees >= 1 ? String(Math.min(degrees, 7)) : UNDATED_ROW;
+  const degrees = Number(person.Meta?.Degrees ?? person.Degrees);
+  if (source === "cc7") return degrees >= 1 ? String(Math.min(degrees, 7)) : UNDATED_ROW;
+  if (source === "ancestors") {
+    const band = degrees >= 1 && ANCESTOR_BANDS.find(([, last]) => degrees <= last);
+    return band ? bandKey(band) : UNDATED_ROW;
   }
   const year = birthYear(person);
   if (year === null) return UNDATED_ROW;
@@ -136,19 +158,33 @@ export function rowOf(person, source = "cc7") {
 /**
  * The rows that have anyone on them, top of the tree first. CC7: degree 1 at the top. Watchlist: the newest century
  * at the top and the oldest at the bottom (the roots), with undated people at the very top, as the smallest row.
+ * Ancestors: the parents at the top, the oldest generations at the bottom.
  */
 export function rowOrder(rows, source = "cc7") {
   const keys = Object.keys(rows || {}).filter((key) => rows[key] > 0);
   const rank = (key) => {
-    if (key === UNDATED_ROW) return source === "cc7" ? 99 : -Infinity;
+    if (key === UNDATED_ROW) return source === "watchlist" ? -Infinity : 99;
     if (key === EARLY_ROW) return Infinity;
+    if (source === "ancestors") return parseInt(key, 10);
     return source === "cc7" ? Number(key) : -Number(key);
   };
   return keys.sort((a, b) => rank(a) - rank(b));
 }
 
-/** What a row is called: "Degree 3", "1800s", "Before 1500", "Undated". */
+const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** An ancestors' row: "Parents", "Great-grandparents", "6×–8× great-grandparents". */
+function ancestorRowLabel(key) {
+  const band = bandOf(key);
+  if (!band) return "Other ancestors";
+  const [first, last] = band;
+  if (first === last) return `${capital(ancestorWord(first))}s`;
+  return `${first - 2}×–${last - 2}× great-grandparents`;
+}
+
+/** What a row is called: "Degree 3", "1800s", "Before 1500", "Undated", "Grandparents". */
 export function rowLabel(key, source = "cc7") {
+  if (source === "ancestors") return ancestorRowLabel(key);
   if (key === UNDATED_ROW) return source === "cc7" ? "Other relatives" : "Undated";
   if (key === EARLY_ROW) return "Before 1500";
   return source === "cc7" ? `Degree ${key}` : `${key}s`;

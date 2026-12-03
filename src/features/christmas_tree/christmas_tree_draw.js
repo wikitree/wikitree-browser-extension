@@ -352,7 +352,7 @@ export function presentPile(presents, cx, base) {
 /** "412 relatives, 37 need help" */
 export function rowDescription(row, noun = "people") {
   const needs = row.dark ? `${row.dark.toLocaleString()} need${row.dark === 1 ? "s" : ""} help` : "all lit";
-  const singular = { relatives: "relative", profiles: "profile", people: "person" }[noun] || noun;
+  const singular = { relatives: "relative", profiles: "profile", people: "person", ancestors: "ancestor" }[noun] || noun;
   return `${row.label}: ${row.total.toLocaleString()} ${row.total === 1 ? singular : noun}, ${needs}`;
 }
 

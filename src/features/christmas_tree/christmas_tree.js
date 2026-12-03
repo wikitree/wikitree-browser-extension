@@ -1,4 +1,4 @@
-// Christmas Tree: the member's CC7 or watchlist drawn as a Christmas tree (christmas_tree_draw.js), lit where profiles
+// Christmas Tree: the member's CC7, watchlist or ancestors drawn as a Christmas tree (christmas_tree_draw.js), lit where profiles
 // are in good shape and dark where they need help (christmas_tree_data.js), with Advent doors that each give one
 // profile and one small job (christmas_tree_doors.js). The first scan reads the whole list (seasonal_fetch.js); after
 // that, opening it shows the saved scan, Re-check reads just the kept profiles again, a door's "I've done it" reads
@@ -13,11 +13,14 @@ import { sortPeople } from "../haunted_tree/haunted_tree_data";
 import {
   fetchByIds as fetchByIdsFor,
   fetchOne as fetchOneFor,
+  fetchAncestors as fetchAncestorsFor,
   fetchCC7 as fetchCC7For,
   fetchWatchlist as fetchWatchlistFor,
   PAGE_SIZE,
 } from "../seasonal_tree/seasonal_fetch";
 import {
+  ANCESTOR_GENERATIONS,
+  ancestorWord,
   CHRISTMAS_FIELDS,
   christmasFromScan,
   GROUP_BY_KEY,
@@ -68,9 +71,11 @@ const RUN_AFTER_LOGIN_KEY = "christmasTreeRunAfterLogin";
 // Door 25 comes first so the grid places it (big, in the middle) before the small doors fill in around it
 const DOOR_ORDER = [25, 7, 15, 1, 20, 11, 4, 23, 9, 17, 2, 13, 24, 5, 19, 10, 3, 22, 8, 14, 21, 6, 12, 18, 16];
 
+// is: the verb after label ("Your CC7 is 96% lit", "Your ancestors are 96% lit")
 const SOURCES = {
   cc7: {
     label: "Your CC7",
+    is: "is",
     your: "your CC7",
     people: "relatives",
     gathering: "Gathering your relatives…",
@@ -78,10 +83,19 @@ const SOURCES = {
   },
   watchlist: {
     label: "Your watchlist",
+    is: "is",
     your: "your watchlist",
     people: "profiles",
     gathering: "Gathering your watchlist…",
     rescan: "Read your whole watchlist again, to find profiles you've added",
+  },
+  ancestors: {
+    label: "Your ancestors",
+    is: "are",
+    your: "your ancestors",
+    people: "ancestors",
+    gathering: "Gathering your ancestors…",
+    rescan: "Read all your ancestors again, to find ones added since",
   },
 };
 
@@ -89,6 +103,8 @@ let busy = false;
 
 const fetchCC7 = (userNumId, onProgress) => fetchCC7For(APP_ID, userNumId, CHRISTMAS_FIELDS, onProgress);
 const fetchWatchlist = (onProgress) => fetchWatchlistFor(APP_ID, CHRISTMAS_FIELDS, onProgress);
+const fetchAncestors = (userNumId, onProgress) =>
+  fetchAncestorsFor(APP_ID, userNumId, CHRISTMAS_FIELDS, ANCESTOR_GENERATIONS, onProgress);
 const fetchByIds = (ids) => fetchByIdsFor(APP_ID, ids, CHRISTMAS_FIELDS);
 const fetchOne = (id) => fetchOneFor(APP_ID, id, CHRISTMAS_FIELDS);
 
@@ -136,7 +152,13 @@ function timeAgo(timestamp) {
   return `${days} day${days == 1 ? "" : "s"} ago`;
 }
 
-const stepsFromYou = (degrees) => (degrees ? `${degrees} step${degrees == 1 ? "" : "s"} from you` : "");
+/** How someone is related to the member: "3 steps from you", or for an ancestor "your great-grandparent". */
+const kinOf = (degrees, source) =>
+  !degrees
+    ? ""
+    : source === "ancestors"
+    ? `your ${ancestorWord(degrees)}`
+    : `${degrees} step${degrees == 1 ? "" : "s"} from you`;
 const profileHref = (name) => `/wiki/${encodeURIComponent(name)}`;
 const editHref = (id) => `/index.php?title=Special:EditPerson&u=${id}`;
 
@@ -411,14 +433,19 @@ function showIntro(popup, source) {
         total / PAGE_SIZE
       )} calls to the WikiTree API.`
     : "";
+  const reads = {
+    cc7: "Christmas Tree reads your CC7 and draws it as a tree, one row for each degree,",
+    watchlist: "Christmas Tree reads your watchlist and draws it as a tree, one row for each century,",
+    ancestors:
+      `Christmas Tree reads your ancestors, up to ${ANCESTOR_GENERATIONS} generations back, and draws them as a ` +
+      "tree, your parents at the top and the oldest generations at the bottom,",
+  }[source];
   body(popup).append(
     $("<p>").text(
-      (source === "cc7"
-        ? "Christmas Tree reads your CC7 and draws it as a tree, one row for each degree,"
-        : "Christmas Tree reads your watchlist and draws it as a tree, one row for each century,") +
+      reads +
         " with a light for everyone. Profiles in good shape are lit; the dark ones need a little help: no dates, " +
         "no death date, no sources, no parents" +
-        (source === "cc7" ? "" : ", or not connected to the global family tree") +
+        (source === "watchlist" ? ", or not connected to the global family tree" : "") +
         "."
     ),
     $("<p>").text(
@@ -466,7 +493,7 @@ function showError(popup, error, source) {
   );
 }
 
-function personItem(person, { nice = false } = {}) {
+function personItem(person, { nice = false, source } = {}) {
   const item = $("<li>");
   item.append(
     $(`<a target="_blank"></a>`)
@@ -485,7 +512,7 @@ function personItem(person, { nice = false } = {}) {
     item.append(" ", $("<span class='ct-icons'>").text(icons.map((group) => group.icon).join("")));
     item.attr(
       "title",
-      [stepsFromYou(person.Degrees), ...icons.map((group) => group.one || group.title)].filter(Boolean).join(". ")
+      [kinOf(person.Degrees, source), ...icons.map((group) => group.one || group.title)].filter(Boolean).join(". ")
     );
   }
   item.append(" ", $(`<a class="ct-edit" target="_blank">edit</a>`).attr("href", editHref(person.Id)));
@@ -493,7 +520,7 @@ function personItem(person, { nice = false } = {}) {
 }
 
 /** A collapsed group whose list is only built when it's opened (it can run to thousands). */
-function groupSection(icon, title, meaning, people, { nice = false } = {}) {
+function groupSection(icon, title, meaning, people, { nice = false, source } = {}) {
   const section = $(`<details class="ct-group"><summary></summary></details>`);
   section.find("summary").text(`${icon} ${title} (${people.length.toLocaleString()})`);
   section.append($("<p class='ct-meaning'>").text(meaning));
@@ -503,7 +530,7 @@ function groupSection(icon, title, meaning, people, { nice = false } = {}) {
   }
   section.one("toggle", () => {
     const list = $("<ol>");
-    for (const person of sortPeople(people)) list.append(personItem(person, { nice }));
+    for (const person of sortPeople(people)) list.append(personItem(person, { nice, source }));
     section.append(list);
   });
   return section;
@@ -527,7 +554,7 @@ function showRow(popup, record, source, key) {
   );
   if (people.length) {
     const list = $("<ol>");
-    for (const person of sortPeople(people)) list.append(personItem(person));
+    for (const person of sortPeople(people)) list.append(personItem(person, { source }));
     panel.append(list);
   } else {
     panel.append($("<p>").text("Every light on this row is on."));
@@ -616,7 +643,7 @@ function doorPanel(popup, record, source, number, note, effect) {
     .text(person?.LongName || door.LongName || door.Name);
   const who = $("<p class='ct-door-who'>").append(name);
   if (years) who.append($("<span class='ct-years'>").text(` (${years})`));
-  const about = [stepsFromYou(door.Degrees), person?.managed ? "you manage this profile" : ""].filter(Boolean);
+  const about = [kinOf(door.Degrees, source), person?.managed ? "you manage this profile" : ""].filter(Boolean);
   if (about.length) who.append($("<span class='ct-about'>").text(` · ${about.join(" · ")}`));
   panel.append(who);
 
@@ -1256,14 +1283,15 @@ function play(popup, effect, litBefore) {
 }
 
 function showRecord(popup, record, source, options = {}) {
-  const { label, people: noun, rescan } = SOURCES[source];
+  const { label, is, people: noun, rescan } = SOURCES[source];
   const { dark, total, percentLit } = summarize(record.rows, record.people);
   const litBefore = litBaublesShown(popup);
   fx.clearEffects(popup[0]);
   popup.data("view", { record, source, options: { door: options.door, note: options.note } });
   const container = body(popup);
 
-  let status = `Scanned ${timeAgo(record.scannedAt)}: ${total.toLocaleString()} ${noun}.`;
+  let status = `Scanned ${timeAgo(record.scannedAt)}: ${total.toLocaleString()} ${noun}`;
+  status += record.generations ? `, back ${record.generations} generation${record.generations == 1 ? "" : "s"}.` : ".";
   if (record.checkedAt > record.scannedAt) status += ` Re-checked ${timeAgo(record.checkedAt)}.`;
   container.append($("<p class='ct-status'>").text(status));
   // The CC7 count includes relatives WikiTree won't name to the member (Help:Connection_Counts). Said only for a big gap.
@@ -1276,15 +1304,29 @@ function showRecord(popup, record, source, options = {}) {
     );
   }
 
+  // getPeople stops at about 10,000 ancestors (seasonal_fetch.js), leaving out the oldest generations
+  if (source === "ancestors" && total >= 10000 && record.generations < ANCESTOR_GENERATIONS) {
+    container.append(
+      $("<p class='ct-status'>").text(
+        `WikiTree sends about 10,000 ancestors at most, so the tree stops at generation ${record.generations}.`
+      )
+    );
+  }
+  if (source === "ancestors" && !total) {
+    container.append(
+      $("<p class='ct-status'>").text("No ancestors yet: add your parents to your profile, and the tree will grow.")
+    );
+  }
+
   const score = $("<p class='ct-score'>");
   if (dark) {
     score.append(
-      `${label} is `,
+      `${label} ${is} `,
       $("<strong>").text(`${percentLit}% lit`),
       `: ${dark.toLocaleString()} light${dark == 1 ? "" : "s"} still out.`
     );
   } else {
-    score.text(`Every light is on. ${label} is 100% lit!`);
+    score.text(`Every light is on. ${label} ${is} 100% lit!`);
   }
   container.append(score);
   const nice = record.nice || [];
@@ -1319,20 +1361,20 @@ function showRecord(popup, record, source, options = {}) {
       "Santa's Nice List",
       "Profiles put right this season, by you or anyone else: each one that needed help and doesn't now.",
       nice,
-      { nice: true }
+      { nice: true, source }
     )
   );
   const keys = groupsFor(source);
   for (const group of GROUPS.filter(({ key }) => keys.includes(key))) {
     const people = record.people.filter((person) => person.groups.includes(group.key));
     const meaning = group.scored ? group.meaning : `${group.meaning} Not counted as needing help.`;
-    container.append(groupSection(group.icon, group.title, meaning, people));
+    container.append(groupSection(group.icon, group.title, meaning, people, { source }));
   }
   if (options.door) container.find(".ct-door-panel")[0]?.scrollIntoView({ block: "nearest" });
   if (options.fx) play(popup, options.fx, litBefore);
 }
 
-/** "scan" reads the whole list ("cc7" or "watchlist"); "recheck" reads just the kept profiles. */
+/** "scan" reads the whole list ("cc7", "watchlist" or "ancestors"); "recheck" reads just the kept profiles. */
 async function run(popup, action, source) {
   const userNumId = getUserNumId();
   if (busy || !userNumId) return;
@@ -1372,14 +1414,20 @@ async function run(popup, action, source) {
       const read =
         source === "cc7"
           ? await fetchCC7(userNumId, (count) => onProgress(count, cc7Total))
+          : source === "ancestors"
+          ? await fetchAncestors(userNumId, (count) => onProgress(count))
           : await fetchWatchlist(onProgress);
       const { rows, people } = christmasFromScan(read, thisYear, source, userNumId);
+      // How far back the ancestors go: the furthest generation sent
+      const generations =
+        source === "ancestors" ? Math.max(0, ...read.map((person) => Number(person.Meta?.Degrees) || 0)) : null;
       record = {
         season,
         scannedAt: now,
         checkedAt: now,
         looksFor: groupsFor(source),
         cc7Total,
+        generations,
         rows,
         people,
         doors: checkDoors(before?.doors || [], people, read),
@@ -1417,7 +1465,7 @@ async function openChristmasTree(action, source = lastSource()) {
 function addMenuItem() {
   $("li a.dropdown-item[href='/wiki/Special:BrowseRS']").each(function () {
     const item = $(
-      `<li><a href="#n" class="dropdown-item christmasTreeMenuItem" title="Your CC7 or watchlist as a Christmas tree, with an Advent door a day">🎄 Christmas Tree</a></li>`
+      `<li><a href="#n" class="dropdown-item christmasTreeMenuItem" title="Your CC7, watchlist or ancestors as a Christmas tree, with an Advent door a day">🎄 Christmas Tree</a></li>`
     );
     item.insertBefore($(this).parent());
     item.on("click", (e) => {
