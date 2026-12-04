@@ -178,6 +178,11 @@ body.wbe-location-exclusive-active .autocomplete-suggestions {
   flex-wrap: wrap;
   gap: 3px;
   margin-bottom: 6px;
+  /* The popup is width: fit-content, so without this the chips' single-line
+     width would set the popup width. Width 0 keeps the chips out of that
+     calculation; min-width 100% then fills the width the table gives. */
+  width: 0;
+  min-width: 100%;
 }
 .wbe-loc-summary:empty {
   display: none;
