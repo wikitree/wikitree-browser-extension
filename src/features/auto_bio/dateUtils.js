@@ -63,7 +63,8 @@ export function padNumberStart(number) {
 /**
  * Tidy a date as a person might type or paste it into an edit-page date box,
  * so convertDate can read it:
- * - surrounding spaces and trailing punctuation ("29 Mar 1920, " → "29 Mar 1920")
+ * - surrounding spaces, a pasted line break and trailing punctuation ("29 Mar 1920, " → "29 Mar 1920")
+ * - a trailing age, as copied from Find a Grave ("7 Apr 1965 (aged 76)" → "7 Apr 1965")
  * - a leading qualifier ("abt 1850", "ca. 1850", "c. 1850" → "1850"); certainty lives in the status radios
  * - a period after a month abbreviation ("Sept. 11 1888" → "Sept 11 1888")
  * - numeric dates ("1888-9-11", "1888/09/11", "11/09/1888", "11.9.1888" → "1888-09-11")
@@ -73,6 +74,8 @@ export function padNumberStart(number) {
  */
 export function normalizeTypedDate(dateString) {
   let date = String(dateString ?? "").trim();
+  // Find a Grave's death date reads "7 Apr 1965 (aged 76)", and the age comes along when it's copied
+  date = date.replace(/\s*\([^()]*\)\s*$/, "");
   date = date.replace(/[\s.,;:]+$/, "");
   date = date.replace(/^(?:abt|about|approx|ca|circa|cir|c|est|bef|before|aft|after)\.?\s+(?=[A-Za-z0-9])/i, "");
   date = date.replace(/\b([A-Za-z]{3,9})\.(?=\s|,|-|$)/g, "$1");

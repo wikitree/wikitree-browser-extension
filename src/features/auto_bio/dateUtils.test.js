@@ -46,6 +46,12 @@ describe("convertDate", () => {
     expect(convertDate("29 Mar 1920,", "YMD")).toBe("1920-03-29");
   });
 
+  // The reporter pastes dates from Find a Grave: the death date carries the age, the birth date a line break.
+  it("reads dates pasted from Find a Grave", () => {
+    expect(convertDate("7 Apr 1965 (aged 76)", "YMD")).toBe("1965-04-07");
+    expect(convertDate("11 Sep 1888\n", "YMD")).toBe("1888-09-11");
+  });
+
   it("reads Sept and other longer month abbreviations", () => {
     expect(convertDate("11 Sept 1888", "YMD")).toBe("1888-09-11");
     expect(convertDate("Sept. 11, 1888", "YMD")).toBe("1888-09-11");
