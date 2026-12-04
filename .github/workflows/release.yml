@@ -6,7 +6,7 @@ on:
 jobs:
   latest-release:
     name: "Latest Release"
-    runs-on: macos-latest
+    runs-on: xcode-27 # macos-latest tops out at Xcode 26; Apple requires the iOS 27 SDK from April 2027
 
     steps:
       - name: Check out code
