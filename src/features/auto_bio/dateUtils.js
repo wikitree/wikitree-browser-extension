@@ -38,9 +38,14 @@ export function convertMonth(monthString, outputFormat = "short") {
     }
     return capitalizeFirstLetter(month);
   } else {
-    index = shortNames.indexOf(monthString?.toLowerCase());
+    const lower = monthString?.toLowerCase().replace(/\.$/, "");
+    index = shortNames.indexOf(lower);
     if (index == -1) {
-      index = longNames.indexOf(monthString?.toLowerCase());
+      index = longNames.indexOf(lower);
+    }
+    // "Sept", "Febr", "Octob"…: any unambiguous start of a month name
+    if (index == -1 && lower?.length >= 3) {
+      index = longNames.findIndex((name) => name.startsWith(lower));
     }
     return index + 1;
   }
@@ -56,6 +61,43 @@ export function padNumberStart(number) {
 }
 
 /**
+ * Tidy a date as a person might type or paste it into an edit-page date box,
+ * so convertDate can read it:
+ * - surrounding spaces and trailing punctuation ("29 Mar 1920, " → "29 Mar 1920")
+ * - a leading qualifier ("abt 1850", "ca. 1850", "c. 1850" → "1850"); certainty lives in the status radios
+ * - a period after a month abbreviation ("Sept. 11 1888" → "Sept 11 1888")
+ * - numeric dates ("1888-9-11", "1888/09/11", "11/09/1888", "11.9.1888" → "1888-09-11")
+ * A numeric day/month that could be either way round (03/04/1888) returns "", as there's no telling which.
+ * @param {string} dateString
+ * @returns {string}
+ */
+export function normalizeTypedDate(dateString) {
+  let date = String(dateString ?? "").trim();
+  date = date.replace(/[\s.,;:]+$/, "");
+  date = date.replace(/^(?:abt|about|approx|ca|circa|cir|c|est|bef|before|aft|after)\.?\s+(?=[A-Za-z0-9])/i, "");
+  date = date.replace(/\b([A-Za-z]{3,9})\.(?=\s|,|-|$)/g, "$1");
+
+  const pad = (n) => String(n).padStart(2, "0");
+  const yearFirst = date.match(/^(\d{4})[-/.](\d{1,2})(?:[-/.](\d{1,2}))?$/);
+  // (a month over 12 means it isn't one: "1850/51" is a double-dated year, left unread)
+  if (yearFirst && parseInt(yearFirst[2], 10) <= 12) {
+    const [, y, m, d] = yearFirst;
+    return d ? `${y}-${pad(m)}-${pad(d)}` : `${y}-${pad(m)}`;
+  }
+  const yearLast = date.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+  if (yearLast) {
+    const [, a, b, y] = yearLast;
+    const first = parseInt(a, 10);
+    const second = parseInt(b, 10);
+    if (first > 12 && second <= 12) return `${y}-${pad(second)}-${pad(first)}`; // day first
+    if (second > 12 && first <= 12) return `${y}-${pad(first)}-${pad(second)}`; // month first
+    if (first == second && first <= 12) return `${y}-${pad(first)}-${pad(first)}`;
+    return "";
+  }
+  return date;
+}
+
+/**
  * Convert date string between various formats
  * @param {string} dateString - Input date in various formats
  * @param {string} outputFormat - Output format (Y, MY, MDY, DMY, sMDY, DsMY, YMD, ISO)
@@ -65,6 +107,10 @@ export function padNumberStart(number) {
 export function convertDate(dateString, outputFormat, status = "") {
   if (!dateString) {
     return "";
+  }
+  dateString = normalizeTypedDate(dateString);
+  if (!dateString) {
+    return null;
   }
   dateString = dateString.replaceAll(/-00/g, "");
   // Split the input date string into components
@@ -78,8 +124,10 @@ export function convertDate(dateString, outputFormat, status = "") {
   } else if (components.length == 2 && /^[A-Za-z]{3}$/.test(components[0]) && !/^[A-Za-z]{4,}$/.test(components[0])) {
     // Short month and year format (e.g. "Jul 2023")
     inputFormat = "MY";
-  } else if (components.length == 2 && /^[A-Za-z]+/.test(components[0])) {
+  } else if (components.length == 2 && /^[A-Za-z]+/.test(components[0]) && /^\d{4}$/.test(components[1])) {
     // Long month and year format (e.g. "July 2023")
+    inputFormat = "MY";
+  } else if (components.length == 2 && /^[A-Za-z]+/.test(components[0])) {
     inputFormat = "MDY";
   } else if (components.length == 3 && /^[A-Za-z]+/.test(components[0])) {
     // Long month, day, and year format (e.g. "July 23, 2023")
@@ -144,9 +192,9 @@ export function convertDate(dateString, outputFormat, status = "") {
   } else if (outputFormat == "MY") {
     outputDate = convertMonth(month) + " " + year.toString();
   } else if (outputFormat == "MDY") {
-    outputDate = convertMonth(month, "long") + " " + day + ", " + year.toString();
+    outputDate = convertMonth(month, "long") + " " + (day ? day + ", " : "") + year.toString();
   } else if (outputFormat == "DMY") {
-    outputDate = day + " " + convertMonth(month, "long") + " " + year.toString();
+    outputDate = (day ? day + " " : "") + convertMonth(month, "long") + " " + year.toString();
   } else if (outputFormat == "sMDY") {
     outputDate = convertMonth(month, "short");
     if (day !== 0) {

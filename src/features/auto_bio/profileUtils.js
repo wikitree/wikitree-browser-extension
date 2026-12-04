@@ -10,14 +10,20 @@ export function getFormData() {
       }
     } else {
       if (["mBirthDate", "mMarriageDate", "mDeathDate"].includes($(this).attr("id"))) {
-        if ($(this).val().length > 4) {
-          let date = convertDate($(this).val(), "YMD");
+        const typedDate = ($(this).val() || "").trim();
+        if (typedDate.length > 4) {
+          let date = convertDate(typedDate, "YMD");
+          // A typed date convertDate can't read (12/03/1850, 1850s…) would crash here.
+          // Leave the field out so the saved date from the API stands.
+          if (!date) {
+            return;
+          }
           if (date.length == 8) {
             date += "00";
           }
           formData[$(this).attr("id")?.substring(1)] = date;
         } else {
-          formData[$(this).attr("id")?.substring(1)] = $(this).val();
+          formData[$(this).attr("id")?.substring(1)] = typedDate;
         }
       } else {
         formData[$(this).attr("id")?.substring(1)] = $(this).val();
