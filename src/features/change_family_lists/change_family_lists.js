@@ -1211,25 +1211,23 @@ function getRelationshipStatusFromElement(containerEl) {
 function getChildStatusForProfile(childPerson) {
   if (!childPerson || !profilePerson?.Id) return null;
 
-  const profileId = String(profilePerson.Id);
-  const fatherId = childPerson.Father != null ? String(childPerson.Father) : "";
-  const motherId = childPerson.Mother != null ? String(childPerson.Mother) : "";
+  return childStatusForParent(childPerson, profilePerson.Id, profilePerson.Gender) ?? null;
+}
 
-  if (fatherId && fatherId === profileId) {
-    return childPerson.DataStatus?.Father;
-  }
-  if (motherId && motherId === profileId) {
-    return childPerson.DataStatus?.Mother;
-  }
-
-  if (profilePerson?.Gender === "Male") {
-    return childPerson.DataStatus?.Father;
-  }
-  if (profilePerson?.Gender === "Female") {
-    return childPerson.DataStatus?.Mother;
-  }
-
-  return null;
+/**
+ * Like childLinkStatus, for a child known to be listed under parentId. getPeople with nuclear=1
+ * blanks the child's BioFather/BioMother when it points at the root person, so on a birth
+ * parent's page an adoptee arrives with Father = the adoptive father and BioFather = null.
+ * Then the parent's gender says which side, and the Bio* status is the one that applies.
+ */
+function childStatusForParent(child, parentId, parentGender) {
+  const linked = childLinkStatus(child, parentId, "Father") ?? childLinkStatus(child, parentId, "Mother");
+  if (linked !== undefined) return linked;
+  const key = parentGender === "Male" ? "Father" : parentGender === "Female" ? "Mother" : null;
+  if (!key || !child) return undefined;
+  const status = child.DataStatus || {};
+  if (!child["Bio" + key] && child[key] && child[key] != parentId) return status["Bio" + key] || status[key];
+  return status[key];
 }
 
 /**
@@ -2897,6 +2895,26 @@ function moveMetaGender() {
   }
 }
 
+/**
+ * The DataStatus of the child's link to parentId ("Father" or "Mother" side).
+ * An adoptee's Father/Mother can be the adoptive parents (status 5) while BioFather/BioMother
+ * are the birth parents (often DNA-confirmed, 30): a birth parent's confirmation must never be
+ * read against the adoptive parent.
+ * @returns {string|undefined} undefined when the child isn't linked to parentId on that side.
+ */
+function childLinkStatus(child, parentId, key) {
+  if (!child || parentId == null) return undefined;
+  const bioKey = "Bio" + key;
+  const status = child.DataStatus || {};
+  if (child[bioKey] && child[bioKey] == parentId) return status[bioKey] || status[key];
+  if (child[key] && child[key] == parentId) {
+    // A Bio* link to someone else makes this Father/Mother link non-biological.
+    if (child[bioKey] && child[bioKey] != parentId) return status[key];
+    return status[key] || status[bioKey];
+  }
+  return undefined;
+}
+
 function addDNAConfirmedToFamily() {
   if (!window.people || !(window.people instanceof Map)) {
     if (DEBUG_FAMILY_LISTS) console.warn("window.people is not a Map or is missing.");
@@ -2921,8 +2939,8 @@ function addDNAConfirmedToFamily() {
     const isFather = person.Father == parentId || person.BioFather == parentId;
     const isBioParentView = person.BioMother == parentId || person.BioFather == parentId;
 
-    const motherStatus = person.DataStatus?.BioMother ?? person.DataStatus?.Mother;
-    const fatherStatus = person.DataStatus?.BioFather ?? person.DataStatus?.Father;
+    const motherStatus = childLinkStatus(person, parentId, "Mother");
+    const fatherStatus = childLinkStatus(person, parentId, "Father");
 
     if (isMother && motherStatus == "30") {
       addDNAconfirmed = true;
@@ -3123,18 +3141,6 @@ function addDNAConfirmedToFamily() {
 function reconcileChildrenWithAPI() {
   if (!window.people || !profilePersonData) return;
   try {
-    // Derive parent IDs from the rendered parent list as a fallback when profilePersonData is not set
-    let domFatherId = null;
-    let domMotherId = null;
-    try {
-      const $fatherLi = $("#parentList li").filter('[data-gender="Male"]').first();
-      const $motherLi = $("#parentList li").filter('[data-gender="Female"]').first();
-      if ($fatherLi.length) domFatherId = $fatherLi.attr("data-id");
-      if ($motherLi.length) domMotherId = $motherLi.attr("data-id");
-    } catch (e) {
-      if (DEBUG_FAMILY_LISTS) console.warn("[CFL] derive parent ids error", e);
-    }
-
     $("#childrenList li").each(function () {
       const $li = $(this);
       let personObj = null;
@@ -3166,15 +3172,12 @@ function reconcileChildrenWithAPI() {
       if (personObj.Father) $li.attr("data-father", personObj.Father);
       if (personObj.Mother) $li.attr("data-mother", personObj.Mother);
 
-      const fatherConfirmed = personObj.DataStatus?.BioFather === "30" || personObj.DataStatus?.Father === "30";
-      const motherConfirmed = personObj.DataStatus?.BioMother === "30" || personObj.DataStatus?.Mother === "30";
-
-      // Determine whether parent in DOM corresponds to this child's father/mother
-      const childFatherId = personObj.BioFather || personObj.Father;
-      const childMotherId = personObj.BioMother || personObj.Mother;
-
-      // If DOM has father and child's DataStatus shows confirmed to that father, show checked icon
-      if (domFatherId && String(childFatherId) === String(domFatherId) && fatherConfirmed) {
+      // Badge only when this child's link to the profile person is DNA-confirmed. A child adopted
+      // by the profile person may be DNA-confirmed to their birth parents; that isn't this link.
+      const confirmed =
+        childStatusForParent(personObj, profilePersonData.Id, profilePersonData.Gender || profilePerson?.Gender) ===
+        "30";
+      if (confirmed) {
         $li.find(".icon--dna-none").remove();
         if ($li.find(".icon--dna-checked").length === 0) {
           $li
@@ -3182,51 +3185,9 @@ function reconcileChildrenWithAPI() {
             .append(
               `<span class='icon--dna-checked wbe-icon' title='Confirmed with DNA testing' style='background-size:40px 20px !important; width:40px !important'></span>`
             );
+          if (DEBUG_FAMILY_LISTS)
+            console.log(`[CFL] reconcileChildrenWithAPI: added DNA badge for ${personObj.Name || personObj.Id}`);
         }
-      }
-      // If DOM has mother and child's DataStatus shows confirmed to that mother, show checked icon
-      if (domMotherId && String(childMotherId) === String(domMotherId) && motherConfirmed) {
-        $li.find(".icon--dna-none").remove();
-        if ($li.find(".icon--dna-checked").length === 0) {
-          $li
-            .find("a")
-            .append(
-              `<span class='icon--dna-checked wbe-icon' title='Confirmed with DNA testing' style='background-size:40px 20px !important; width:40px !important'></span>`
-            );
-        }
-      }
-      // If child's DataStatus explicitly indicates BioFather or BioMother confirmed, add badge regardless
-      try {
-        if (personObj.DataStatus?.BioFather === "30") {
-          if ($li.find(".icon--dna-checked").length === 0) {
-            $li.find(".icon--dna-none").remove();
-            $li
-              .find("a")
-              .append(
-                `<span class='icon--dna-checked wbe-icon' title='Confirmed with DNA testing' style='background-size:40px 20px !important; width:40px !important'></span>`
-              );
-            if (DEBUG_FAMILY_LISTS)
-              console.log(
-                `[CFL] reconcileChildrenWithAPI: added BioFather DNA badge for ${personObj.Name || personObj.Id}`
-              );
-          }
-        }
-        if (personObj.DataStatus?.BioMother === "30") {
-          if ($li.find(".icon--dna-checked").length === 0) {
-            $li.find(".icon--dna-none").remove();
-            $li
-              .find("a")
-              .append(
-                `<span class='icon--dna-checked wbe-icon' title='Confirmed with DNA testing' style='background-size:40px 20px !important; width:40px !important'></span>`
-              );
-            if (DEBUG_FAMILY_LISTS)
-              console.log(
-                `[CFL] reconcileChildrenWithAPI: added BioMother DNA badge for ${personObj.Name || personObj.Id}`
-              );
-          }
-        }
-      } catch (e) {
-        if (DEBUG_FAMILY_LISTS) console.warn("[CFL] reconcileChildrenWithAPI add explicit Bio badge error", e);
       }
     });
     if (DEBUG_FAMILY_LISTS) console.log("[CFL] reconcileChildrenWithAPI: completed");
