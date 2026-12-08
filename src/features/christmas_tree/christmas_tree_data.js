@@ -90,6 +90,15 @@ export const groupsFor = (source) =>
 
 export const needsHelp = (groups) => (groups || []).some((key) => SCORED.has(key));
 
+/**
+ * The jobs a kept person still needs, apart from `job` (a door's), quickest first: what stands between them and
+ * Santa's Nice List. [] if they're not kept (put right) or only Christmas folk.
+ */
+export const jobsLeft = (person, job) =>
+  (person?.groups || [])
+    .filter((key) => SCORED.has(key) && key !== job)
+    .sort((a, b) => GROUP_BY_KEY[a].jobRank - GROUP_BY_KEY[b].jobRank);
+
 // {{Invited}} (plain, Declined or No-Response) asks everyone not to add anything to the profile (Template:Invited)
 const isInvited = (person) =>
   Array.isArray(person?.Templates) && person.Templates.some((t) => /^\s*invited\s*$/i.test(t?.name || ""));

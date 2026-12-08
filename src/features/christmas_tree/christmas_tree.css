@@ -386,6 +386,13 @@
 #christmasTree .ct-door-note {
   color: #7a5200;
 }
+#christmasTree .ct-door-left {
+  margin-bottom: 2px;
+}
+#christmasTree .ct-door-left-list {
+  margin: 0 0 6px 1.2em;
+  padding: 0;
+}
 #christmasTree .ct-row-people:not(:empty) {
   margin-bottom: 10px;
   padding: 8px 10px;

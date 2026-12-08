@@ -46,7 +46,10 @@ export function fetchWatchlist(appId, fields, onProgress = () => {}) {
   return readAllPages(getPage, PAGE_SIZE, onProgress);
 }
 
-/** Just these profiles, by Id or WikiTree ID. */
+/**
+ * Just these profiles, by Id or WikiTree ID. Always getPeople, even for one profile: getProfile sends Father/Mother
+ * null (not 0) when there are no parents (live, 2026-12-08), so its records don't match a scan's.
+ */
 export async function fetchByIds(appId, ids, fields) {
   const people = [];
   for (let i = 0; i < ids.length; i += PAGE_SIZE) {
@@ -55,14 +58,4 @@ export async function fetchByIds(appId, ids, fields) {
     people.push(...Object.values(page || {}));
   }
   return people;
-}
-
-/**
- * One profile, by WikiTree ID ("Smith-198533"), with getProfile: [] if it can't be read (private, deleted, or a bad
- * key). Not by Id: getProfile reads a number as a page Id, which is a different profile (live, 2026-11-23).
- */
-export async function fetchOne(appId, wikiTreeId, fields) {
-  if (!/\D/.test(String(wikiTreeId || ""))) throw new Error(`fetchOne needs a WikiTree ID, not "${wikiTreeId}".`);
-  const [profile] = await WikiTreeAPI.getProfile(appId, wikiTreeId, fields, { resolveRedirect: 1 });
-  return profile?.Id ? [profile] : [];
 }
