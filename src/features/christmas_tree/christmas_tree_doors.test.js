@@ -61,12 +61,28 @@ describe("pickForDoor", () => {
       doors.push({ Id: pick.person.Id, job: pick.job });
       return [pick.person.Id, pick.job];
     };
-    expect(next()).toEqual([5, "undead"]); // nothing given yet: the quickest job first
-    expect(next()).toEqual([3, "skeleton"]);
+    expect(next()).toEqual([3, "skeleton"]); // nothing given yet: the quickest job first
     expect(next()).toEqual([4, "headless"]); // closest, then managed
-    expect(next()).toEqual([2, "headless"]); // only headless is left
+    expect(next()).toEqual([2, "headless"]); // only headless is left among those with one problem
     expect(next()).toEqual([1, "headless"]);
+    expect(next()).toEqual([5, "undead"]); // two problems: only once nobody with one is left
     expect(pickForDoor(people, doors)).toBe(null);
+  });
+
+  test("one problem first, so doing the door's job puts them right (Threatt-808 was unsourced with no parents)", () => {
+    const people = [
+      slim(1, ["skeleton", "headless"], { Degrees: 1, managed: true }),
+      slim(2, ["skeleton", "christmas"], { Degrees: 6 }), // Christmas folk isn't a problem
+      slim(3, ["headless"], { Degrees: 7 }),
+    ];
+    expect(pickForDoor(people, []).person.Id).toBe(2);
+    expect(pickForDoor(people, [{ Id: 2, job: "skeleton" }]).person.Id).toBe(3);
+  });
+
+  test("someone swapped out comes back before anyone with more than one problem", () => {
+    const people = [slim(1, ["headless"]), slim(2, ["ghost", "headless"])];
+    const doors = [{ door: 1, Id: 9, job: "headless", swappedOut: [1] }];
+    expect(pickForDoor(people, doors).person.Id).toBe(1);
   });
 
   test("lots of one kind of job still gives the others a turn", () => {

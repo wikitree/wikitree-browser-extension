@@ -5,6 +5,7 @@ import {
   christmasDay,
   christmasGroups,
   groupsFor,
+  jobsLeft,
   litBaubles,
   mergeNiceList,
   putRight,
@@ -309,5 +310,27 @@ describe("Santa's Nice List", () => {
     expect(mergeNiceList(undefined, right, []).map((p) => p.Id)).toEqual([2, 8]);
     // Christmas folk only don't need help, so they stay on
     expect(mergeNiceList(old, [], [{ Id: 7, groups: ["christmas"] }]).map((p) => p.Id)).toEqual([2, 7]);
+  });
+
+  test("a door's job done isn't enough: someone still without parents stays off (Threatt-808, read by getPeople)", () => {
+    const was = [{ Id: 9, Name: "T-9", groups: ["skeleton", "headless"], row: "3", Degrees: 3 }];
+    const sourced = person({ Id: 9, Name: "T-9", Father: 0, Mother: 0 }); // {{Unsourced}} gone, still no parents
+    expect(putRight(was, [sourced], YEAR, "cc7")).toEqual([]);
+  });
+});
+
+describe("jobsLeft", () => {
+  test("the other scored jobs, quickest first, without the door's own", () => {
+    expect(jobsLeft({ groups: ["headless", "christmas", "skeleton", "ghost"] }, "skeleton")).toEqual([
+      "ghost",
+      "headless",
+    ]);
+    expect(jobsLeft({ groups: ["headless"] }, "skeleton")).toEqual(["headless"]);
+  });
+
+  test("nothing left: put right (not kept), only Christmas folk, or only the door's job", () => {
+    expect(jobsLeft(undefined, "skeleton")).toEqual([]);
+    expect(jobsLeft({ groups: ["christmas"] }, "skeleton")).toEqual([]);
+    expect(jobsLeft({ groups: ["skeleton"] }, "skeleton")).toEqual([]);
   });
 });

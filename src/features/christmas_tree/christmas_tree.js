@@ -12,7 +12,6 @@ import { createAppsLoginButton, pageHadAuthcode, redeemAuthcode } from "../../co
 import { sortPeople } from "../haunted_tree/haunted_tree_data";
 import {
   fetchByIds as fetchByIdsFor,
-  fetchOne as fetchOneFor,
   fetchAncestors as fetchAncestorsFor,
   fetchCC7 as fetchCC7For,
   fetchWatchlist as fetchWatchlistFor,
@@ -26,6 +25,7 @@ import {
   GROUP_BY_KEY,
   GROUPS,
   groupsFor,
+  jobsLeft,
   mergeNiceList,
   needsHelp,
   putRight,
@@ -106,7 +106,6 @@ const fetchWatchlist = (onProgress) => fetchWatchlistFor(APP_ID, CHRISTMAS_FIELD
 const fetchAncestors = (userNumId, onProgress) =>
   fetchAncestorsFor(APP_ID, userNumId, CHRISTMAS_FIELDS, ANCESTOR_GENERATIONS, onProgress);
 const fetchByIds = (ids) => fetchByIdsFor(APP_ID, ids, CHRISTMAS_FIELDS);
-const fetchOne = (id) => fetchOneFor(APP_ID, id, CHRISTMAS_FIELDS);
 
 function getCC7Total() {
   // The member's CC7 size, from the "My WikiTree > Connections" menu item
@@ -665,11 +664,41 @@ function doorPanel(popup, record, source, number, note, effect) {
   const groupText = door.done ? `${group.icon} ${title}` : `${group.icon} ${title}: ${group.meaning}`;
   panel.append($("<p class='ct-door-group'>").text(groupText));
   if (door.done) {
-    panel.append(
-      $("<p class='ct-door-thanks'>").text(
-        "⭐ Done! A light has come on, and there's a present under the tree. Thank you."
-      )
-    );
+    // The Nice List (and a lit bauble) needs everything put right, not just this door's job
+    const left = jobsLeft(person, door.job);
+    const fullName = person?.LongName || door.LongName || door.Name;
+    if (left.length) {
+      panel.append(
+        $("<p class='ct-door-thanks'>").text("⭐ Done, thank you! There's a present under the tree."),
+        $("<p class='ct-door-left'>").text(
+          `${left.length === 1 ? "One more job" : `${left.length} more jobs`} before ${fullName} lights up on the ` +
+            "tree and goes on Santa's Nice List:"
+        ),
+        $("<ul class='ct-door-left-list'>").append(
+          left.map((key) => {
+            const g = GROUP_BY_KEY[key];
+            return $("<li>").text(`${g.icon} ${g.one || g.title}: ${g.job}`);
+          })
+        ),
+        $("<p class='ct-actions ct-door-actions'>").append(
+          $(`<a class="ct-button ct-button-primary" target="_blank">Edit the profile</a>`)
+            .attr("href", editHref(door.Id))
+            .attr("title", "Open this profile's edit page in a new tab"),
+          button("I've done it: check", "Read this profile again to see if it's all put right", () =>
+            checkOneDoor(popup, record, source, number)
+          )
+        )
+      );
+    } else {
+      const nice = (record.nice || []).some((p) => String(p.Id) === String(door.Id));
+      panel.append(
+        $("<p class='ct-door-thanks'>").text(
+          `⭐ Done! A light has come on, and there's a present under the tree.${
+            nice ? ` ${fullName} is on Santa's Nice List.` : ""
+          } Thank you.`
+        )
+      );
+    }
   } else {
     panel.append($("<p class='ct-door-job'>").append($("<strong>").text("Your job: "), group.job));
     // The two steps side by side (each a whole button, stacked if the panel is narrow); swapping is a quieter link
@@ -728,24 +757,28 @@ async function checkOneDoor(popup, record, source, number) {
       showLogin(popup, "recheck", source);
       return;
     }
-    // By WikiTree ID: getProfile takes a number as a page Id. Old doors without a Name use getPeople.
-    const fresh = door.Name ? await fetchOne(door.Name) : await fetchByIds([door.Id]);
+    // getPeople, as Re-check and rescan use: getProfile sends Father/Mother null, not 0, for no parents (live,
+    // Threatt-808, 2026-12-08), so an empty chair looked filled and went on the Nice List until the next rescan.
+    const fresh = await fetchByIds([door.Name || door.Id]);
     const thisYear = today().getFullYear();
     const { people } = recheckChristmas(record.people, fresh, thisYear, source, userNumId);
     const doors = checkDoors(record.doors, people, fresh);
     const nice = mergeNiceList(record.nice, putRight(record.people, fresh, thisYear, source), people);
     const next = { ...record, people, doors, nice, checkedAt: Date.now() };
     await saveRecord(userNumId, next, source);
-    const done = doors.find((d) => d.door === number)?.done;
+    // A door already done is checked for the jobs it left (see doorPanel): done once they're all put right too
+    const stillLeft = door.done ? jobsLeft(people.find((p) => String(p.Id) === String(door.Id)), door.job) : [];
+    const done = doors.find((d) => d.door === number)?.done && !stillLeft.length;
     const note = done
       ? ""
       : !fresh.length
       ? "WikiTree didn't answer just now. Give it a minute and try again."
-      : notYetNote(door.job);
+      : notYetNote(stillLeft[0] || door.job);
     const effect = done
       ? {
           kind: "done",
           door: number,
+          present: !door.done, // its present is already under the tree
           row: record.people.find((p) => String(p.Id) === String(door.Id))?.row,
           starNow: !starLit(record.doors, today()) && starLit(doors, today()),
           from: Number(summarize(record.rows, record.people).percentLit),
@@ -1164,12 +1197,12 @@ async function celebrateDone(popup, svg, effect, litBefore, moving) {
   const target = fresh[0] || (svg && middleLit(svg, effect.row)) || svg?.querySelector(".ct-star");
   if (!moving || !door || !target) {
     sound.success();
-    dropPresents(svg, [effect.door], false, 0.3);
+    dropPresents(svg, effect.present === false ? [] : [effect.door], false, 0.3);
     if (effect.starNow) setTimeout(() => sound.jingleBells(), 700);
     return;
   }
   fresh.forEach((bulb) => bulb.classList.add("ct-waiting"));
-  presentFor(svg, effect.door)?.classList.add("ct-present-waiting");
+  if (effect.present !== false) presentFor(svg, effect.door)?.classList.add("ct-present-waiting");
   if (effect.starNow) svg.classList.add("ct-star-waiting");
   const { x, y } = at(popup, door);
   fx.burst(popup[0], x, y, { count: 12, spread: 44 });
@@ -1184,7 +1217,7 @@ async function celebrateDone(popup, svg, effect, litBefore, moving) {
   fx.burst(popup[0], landed.x, landed.y, { count: 18, spread: 60 });
   sound.success();
   countScore(popup, effect.from, 0, 900);
-  dropPresents(svg, [effect.door], true, 0.35);
+  dropPresents(svg, effect.present === false ? [] : [effect.door], true, 0.35);
   if (effect.starNow) {
     await wait(900);
     if (svg.isConnected) starShines(popup, svg, true);

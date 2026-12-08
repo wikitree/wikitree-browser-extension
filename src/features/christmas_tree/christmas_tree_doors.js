@@ -7,7 +7,7 @@
 // A door: { door, Id, Name, LongName, years, Degrees, job, swapped, swappedFrom, swappedOut, done }. job "folk" is a Christmas folk
 // relative, given when nobody is left who needs help; job "empty" (Id null) means there was nobody at all to give. Both
 // are done once opened.
-import { GROUP_BY_KEY, needsHelp } from "./christmas_tree_data";
+import { GROUP_BY_KEY } from "./christmas_tree_data";
 import { slimPerson } from "../haunted_tree/haunted_tree_data";
 
 export const DOOR_COUNT = 25;
@@ -68,50 +68,62 @@ const nameOf = (person) => person.LongName || person.Name || "";
 const shuffleKey = (person) => Math.imul(Number(person.Id) || 0, 2654435761) >>> 0;
 
 /**
- * Who goes behind the next door, from the kept people. The jobs take turns, so the doors aren't all the same: the job
- * given least so far (quickest first, on a tie), among the jobs someone still needs. Within that job, closest relatives
- * first, then those the member manages, then a fixed shuffle (not by name, or the watchlist's doors would all be
- * Aarons and Abrahams). Someone who needs more than one kind of help can be given any of
- * them. Nobody is given twice, and anyone swapped out stays out while there's someone else who needs help (swaps
- * are unlimited, so they'd use everyone up). When nobody is left who needs help, a Christmas folk relative instead. With
- * `folkFirst` (the Christmas Day door), a Christmas folk relative if there is one: a present, not a job.
- * Returns { person, job } or null.
+ * Who goes behind the next door, from the kept people. Someone with just one problem where there is one, so doing the
+ * door's job puts them right: their light comes on and they go on Santa's Nice List (a door holding someone with a
+ * second problem left them dark and off the list, which read as a bug). The jobs take turns, so the doors aren't all
+ * the same: the job given least so far (quickest first, on a tie), among the jobs someone still needs. Within that
+ * job, closest relatives first, then those the member manages, then a fixed shuffle (not by name, or the watchlist's
+ * doors would all be Aarons and Abrahams). Nobody is given twice, and anyone swapped out stays out while there's
+ * someone else with one problem (swaps are unlimited, so they'd use everyone up); only then does anyone with more
+ * than one problem get a door, given any one of their jobs. When nobody is left who needs help, a Christmas folk
+ * relative instead. With `folkFirst` (the Christmas Day door), a Christmas folk relative if there is one: a present,
+ * not a job. Returns { person, job } or null.
  */
 export function pickForDoor(people, doors, { folkFirst = false } = {}) {
-  const pick = pickFrom(people, doors, usedIds(doors), folkFirst);
-  if (pick && pick.job !== FOLK_JOB) return pick;
-  if (folkFirst && pick) return pick;
-  // Nobody new who needs help: those swapped out come back
-  const again = pickFrom(people, doors, usedIds(doors, { withSwapped: false }), folkFirst);
-  return again && again.job !== FOLK_JOB ? again : pick;
+  const fresh = usedIds(doors);
+  const folk = folkFrom(people, fresh);
+  if (folkFirst && folk) return { person: folk, job: FOLK_JOB };
+  const seen = usedIds(doors, { withSwapped: false }); // those swapped out come back
+  for (const single of [true, false]) {
+    for (const used of [fresh, seen]) {
+      const pick = pickJob(people, doors, used, single);
+      if (pick) return pick;
+    }
+  }
+  return folk ? { person: folk, job: FOLK_JOB } : null;
 }
 
-function pickFrom(people, doors, used, folkFirst) {
-  const unused = (people || []).filter((person) => !used.has(String(person.Id)));
-  const folk = unused
-    .filter((person) => (person.groups || []).includes("christmas"))
-    .sort((a, b) => (a.Degrees ?? 99) - (b.Degrees ?? 99) || nameOf(a).localeCompare(nameOf(b)));
-  if (folkFirst && folk.length) return { person: folk[0], job: FOLK_JOB };
+const scoredOf = (person) => (person.groups || []).filter((key) => GROUP_BY_KEY[key]?.scored);
 
+function folkFrom(people, used) {
+  return (people || [])
+    .filter((person) => !used.has(String(person.Id)) && (person.groups || []).includes("christmas"))
+    .sort((a, b) => (a.Degrees ?? 99) - (b.Degrees ?? 99) || nameOf(a).localeCompare(nameOf(b)))[0];
+}
+
+/** A job and who does it, from those not `used`: only people with one problem if `single`. Null if nobody. */
+function pickJob(people, doors, used, single) {
+  const pool = (people || []).filter((person) => {
+    if (used.has(String(person.Id))) return false;
+    const count = scoredOf(person).length;
+    return single ? count === 1 : count > 1;
+  });
+  if (!pool.length) return null;
   const given = {};
   for (const door of doors || []) if (door.job) given[door.job] = (given[door.job] || 0) + 1;
-  const jobs = new Set();
-  for (const person of unused) for (const key of person.groups || []) if (GROUP_BY_KEY[key]?.scored) jobs.add(key);
-  if (jobs.size) {
-    const job = [...jobs].sort(
-      (a, b) => (given[a] || 0) - (given[b] || 0) || GROUP_BY_KEY[a].jobRank - GROUP_BY_KEY[b].jobRank
+  const jobs = new Set(pool.flatMap(scoredOf));
+  const job = [...jobs].sort(
+    (a, b) => (given[a] || 0) - (given[b] || 0) || GROUP_BY_KEY[a].jobRank - GROUP_BY_KEY[b].jobRank
+  )[0];
+  const person = pool
+    .filter((p) => p.groups.includes(job))
+    .sort(
+      (a, b) =>
+        (a.Degrees ?? 99) - (b.Degrees ?? 99) ||
+        Number(Boolean(b.managed)) - Number(Boolean(a.managed)) ||
+        shuffleKey(a) - shuffleKey(b)
     )[0];
-    const person = unused
-      .filter((p) => p.groups.includes(job))
-      .sort(
-        (a, b) =>
-          (a.Degrees ?? 99) - (b.Degrees ?? 99) ||
-          Number(Boolean(b.managed)) - Number(Boolean(a.managed)) ||
-          shuffleKey(a) - shuffleKey(b)
-      )[0];
-    return { person, job };
-  }
-  return folk.length ? { person: folk[0], job: FOLK_JOB } : null;
+  return { person, job };
 }
 
 function makeDoor(number, pick, extra = {}) {
