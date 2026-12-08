@@ -160,7 +160,9 @@ function generateCombinations(location) {
 
   const resultSet = new Set([location]);
   const locationSplit = location.split(/, /);
-  resultSet.add(locationSplit[0] + ", " + locationSplit[1]);
+  if (locationSplit.length > 1) {
+    resultSet.add(locationSplit[0] + ", " + locationSplit[1]);
+  }
 
   function replaceAndAdd(str, find, replace) {
     let index = str.indexOf(find);
@@ -389,6 +391,32 @@ export function resolveAustralianCategoryLocation(location, type, australianLoca
   return { location: locationParts.join(", "), note };
 }
 
+/* One WT+ search per place string per page. Auto Bio, Auto Categories and the wiki-link resolver
+look up the same places (the birthplace is usually a source place too), and every lookup sends
+several searches, so without this the same queries went to WT+ again and again.
+A failed search is forgotten so a later lookup can try again. */
+const categorySearchCache = new Map();
+
+function searchCategories(categoryType, query) {
+  const key = categoryType + "|" + query;
+  if (!categorySearchCache.has(key)) {
+    const search = promiseWithTimeout(
+      wtAPICatCIBSearch("AutoBio_" + categoryType, categoryType, query),
+      5000,
+      `wtAPICatCIBSearch("AutoBio_${categoryType}, ${categoryType}, ${query})`
+    ).catch((error) => {
+      categorySearchCache.delete(key);
+      throw error;
+    });
+    categorySearchCache.set(key, search);
+  }
+  return categorySearchCache.get(key);
+}
+
+export function clearCategorySearchCache() {
+  categorySearchCache.clear();
+}
+
 function getYearFromDateString(dateStr) {
   // WT+ timeframe dates come in many formats ("1 February 1841", "Jan 1, 2016", "1241");
   // the year is the only 3-4 digit number in all of them.
@@ -415,8 +443,10 @@ function isWithinCategoryTimeframe(aCat, eventYear) {
 /**
  * @param {string} type Birth, Death, Marriage, Cemetery, or anything else for a place found elsewhere
  * @param {string|null} location the place, for the types that do not read it from the form
- * @param {{sideEffects?: boolean}} [options] with sideEffects false the place is only looked up: no
- *   Appalachia category is added to the bio and no note is added to the Auto Bio notes
+ * @param {{sideEffects?: boolean, modernAustralianName?: boolean}} [options] with sideEffects false the
+ *   place is only looked up: no Appalachia category is added to the bio and no note is added to the
+ *   Auto Bio notes. modernAustralianName searches the modern state name whatever the event date; it is
+ *   the fallback when a colonial-era name finds nothing.
  */
 export async function getLocationCategory(type, location = null, options = {}) {
   const sideEffects = options.sideEffects !== false;
@@ -486,7 +516,9 @@ export async function getLocationCategory(type, location = null, options = {}) {
     return false;
   }
 
-  let searchLocation = removeCountryName(location);
+  // The place with its country, for categories that keep it ("Amsterdam, Noord-Holland, Nederland").
+  const fullLocation = String(location || "");
+  let searchLocation = options.searchLocationOverride || removeCountryName(location);
 
   let australianLocations;
   if (!window.australianLocations) {
@@ -496,7 +528,17 @@ export async function getLocationCategory(type, location = null, options = {}) {
     australianLocations = window.australianLocations;
   }
 
-  const resolvedAustralianLocation = resolveAustralianCategoryLocation(searchLocation, type, australianLocations);
+  // With modernAustralianName the event date is ignored, so a colonial name
+  // ("Colony of New South Wales") resolves to the modern one ("New South Wales, Australia").
+  const resolvedAustralianLocation = resolveAustralianCategoryLocation(
+    searchLocation,
+    options.modernAustralianName ? "" : type,
+    australianLocations
+  );
+  const usedColonialName =
+    !options.modernAustralianName &&
+    resolvedAustralianLocation.location !==
+      resolveAustralianCategoryLocation(searchLocation, "", australianLocations).location;
   searchLocation = resolvedAustralianLocation.location;
   if (
     sideEffects &&
@@ -518,13 +560,7 @@ export async function getLocationCategory(type, location = null, options = {}) {
   if (cemeteryVariants.length > 0) {
     searchLocationsArray.push(...cemeteryVariants);
   }
-  const apiPromises = searchLocationsArray.map((searchLocation) => {
-    return promiseWithTimeout(
-      wtAPICatCIBSearch("AutoBio_" + categoryType, categoryType, searchLocation),
-      5000,
-      `wtAPICatCIBSearch("AutoBio_${categoryType}, ${categoryType}, ${searchLocation})`
-    ); // 5 seconds timeout
-  });
+  const apiPromises = searchLocationsArray.map((searchLocation) => searchCategories(categoryType, searchLocation));
 
   const apiResponses = await Promise.allSettled(apiPromises);
 
@@ -544,6 +580,37 @@ export async function getLocationCategory(type, location = null, options = {}) {
   const eventYear = getYearFromDateString(eventDate);
 
   let foundCategory = null;
+  let foundCategoryHasEnded = false;
+  // A category that matches only once "Parish", "Province" or a bracketed note is ignored
+  // ("Edinburgh Parish, Midlothian", "Kensington, Middlesex (London)"); used if nothing matches exactly.
+  let looseCategory = null;
+  let searchWasCapped = false;
+
+  // With no event date there is no way to tell whether a category for a past era
+  // ("Launceston, Van Diemen's Land", to 1855) applies, so one that is still current wins.
+  const currentYear = new Date().getFullYear();
+  const hasEnded = (aCat) => {
+    const end = getYearFromDateString(aCat?.endDate);
+    return !eventYear && !!end && end < currentYear;
+  };
+  const chooseCategory = (aCat) => {
+    if (foundCategory && !foundCategoryHasEnded && hasEnded(aCat)) {
+      return;
+    }
+    foundCategory = aCat.category;
+    foundCategoryHasEnded = hasEnded(aCat);
+  };
+
+  const fullParts = fullLocation
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const withCountry = new Set();
+  if (fullParts.length > 1 && fullParts.join(", ") !== searchLocation) {
+    withCountry.add(fullParts.join(", "));
+    withCountry.add(`${fullParts[0]}, ${fullParts[fullParts.length - 1]}`);
+  }
+
   for (const location of searchLocationsArray) {
     for (const api of apiResponses) {
       if (api.status === "fulfilled") {
@@ -555,6 +622,10 @@ export async function getLocationCategory(type, location = null, options = {}) {
         It also leaked: these filters depend on `location`, but the responses are re-read for
         every location in the outer loop, so a mutation here narrowed later locations too. */
         let categories = Array.isArray(response?.categories) ? response.categories : [];
+        // WT+ returns at most 100 categories, sorted by name, so the place's own category can be cut off.
+        if (categories.length >= 100) {
+          searchWasCapped = true;
+        }
 
         // Skip categories with a timeframe (e.g. "Swartland District, Dutch Cape Colony", 1703-1806)
         // that doesn't include the profile's event year.
@@ -575,10 +646,19 @@ export async function getLocationCategory(type, location = null, options = {}) {
           }
         }
 
+        // Drop unusable categories (clubs, churches, things inside the place) before choosing,
+        // so they can neither be picked nor overwrite a good category picked from another response.
+        categories = categories.filter((aCat) =>
+          isUsableLocationCategory(aCat?.category, categoryType === "cemetery" ? [] : searchLocationsArray)
+        );
+
         if (categories.length === 1) {
           const category = categories[0];
-          if (!category.topLevel) {
-            foundCategory = category.category;
+          // WT+ matches words anywhere in a category, so a lone result can be unrelated
+          // ("Ballarat, Australia" finds only "Eureka Stockade").
+          const namedAfterPlace = categoryType === "cemetery" || isNamedAfterPlace(category.category, searchLocationsArray);
+          if (!category.topLevel && namedAfterPlace) {
+            chooseCategory(category);
           }
         } else if (categories.length > 1) {
           const locationSplit = location.split(", ");
@@ -636,8 +716,17 @@ export async function getLocationCategory(type, location = null, options = {}) {
                   combinations.add(`${part0} County, ${part1}`);
                 }
 
+                withCountry.forEach((name) => combinations.add(name));
+
                 if (combinations.has(category)) {
-                  foundCategory = category;
+                  chooseCategory(aCat);
+                } else if (!looseCategory || (looseCategory.includes("(") && !category.includes("("))) {
+                  // Of two loose matches, the one without a bracketed note is the plainer
+                  // ("Kingston, New York" rather than "Kingston (town), New York").
+                  const looseName = looseCategoryName(category);
+                  if (Array.from(combinations).some((name) => looseCategoryName(name) === looseName)) {
+                    looseCategory = category;
+                  }
                 }
               }
             }
@@ -649,13 +738,185 @@ export async function getLocationCategory(type, location = null, options = {}) {
     }
   }
 
-  if (foundCategory) {
-    foundCategory = locationCategoryFilter(foundCategory);
-  } else {
+  if (!foundCategory && looseCategory) {
+    foundCategory = looseCategory;
+  }
+
+  // A search that hit WT+'s 100-category limit may have cut off the place's own category
+  // ("Manchester, Lancashire"), so ask WikiTree whether "Town, County" exists.
+  if (!foundCategory && searchWasCapped && categoryType === "location") {
+    foundCategory = await findExistingTownCategory(searchLocationsArray);
+  }
+
+  // Most Australian place categories use the modern state name even for colonial-era events
+  // (there is no "Parramatta, Colony of New South Wales"), so try that before giving up.
+  if (!foundCategory && usedColonialName) {
+    return getLocationCategory(type, location, { ...options, sideEffects: false, modernAustralianName: true });
+  }
+
+  // English place categories use the counties from before 1974 ("Bristol, Gloucestershire",
+  // not "Bristol, Avon"), so try those for a place given in a newer county.
+  if (!foundCategory && !options.searchLocationOverride && categoryType === "location") {
+    for (const olderPlace of olderEnglishCountyPlaces(searchLocation)) {
+      const olderCategory = await getLocationCategory(type, location, {
+        ...options,
+        sideEffects: false,
+        searchLocationOverride: olderPlace,
+      });
+      if (olderCategory) {
+        return olderCategory;
+      }
+    }
+  }
+
+  if (!foundCategory) {
     console.log("No category found.");
   }
 
   return foundCategory;
+}
+
+/* Counties created in 1974 (and later) that WikiTree's English place categories don't use,
+with the older counties their towns are categorised under. */
+const OLDER_ENGLISH_COUNTIES = {
+  Avon: ["Gloucestershire", "Somerset"],
+  Cleveland: ["Yorkshire", "County Durham"],
+  Cumbria: ["Cumberland", "Westmorland", "Lancashire"],
+  "Greater London": ["Middlesex", "Surrey", "Kent", "Essex"],
+  "Greater Manchester": ["Lancashire", "Cheshire", "Yorkshire"],
+  "Hereford and Worcester": ["Herefordshire", "Worcestershire"],
+  Humberside: ["Yorkshire", "Lincolnshire"],
+  Merseyside: ["Lancashire", "Cheshire"],
+  "North Yorkshire": ["Yorkshire"],
+  "South Yorkshire": ["Yorkshire"],
+  "Tyne and Wear": ["Northumberland", "County Durham"],
+  "West Midlands": ["Warwickshire", "Staffordshire", "Worcestershire"],
+  "West Yorkshire": ["Yorkshire"],
+  "East Riding of Yorkshire": ["Yorkshire"],
+};
+
+/**
+ * The place with a post-1974 English county swapped for each older county it may have been in:
+ * "Bristol, Avon" -> ["Bristol, Gloucestershire", "Bristol, Somerset"].
+ * @param {string} place the place without its country
+ * @returns {string[]}
+ */
+export function olderEnglishCountyPlaces(place) {
+  const parts = String(place || "")
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const countyIndex = parts.findIndex((part, index) => index > 0 && OLDER_ENGLISH_COUNTIES[part]);
+  if (countyIndex === -1) {
+    return [];
+  }
+  return OLDER_ENGLISH_COUNTIES[parts[countyIndex]].map((county) =>
+    [...parts.slice(0, countyIndex), county].join(", ")
+  );
+}
+
+/* A category name with the parts that vary between WikiTree categories and the places people
+type taken out: accents, a bracketed note, "Parish", "Province", "Province of" / "Colony of",
+letter case. ("Montréal, Québec" for "Montreal, Quebec"; "Kingston, New York" for
+"Kingston, Province of New York".) */
+function looseCategoryName(name) {
+  return String(name || "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .split(",")
+    .map((part) =>
+      part
+        .trim()
+        .toLowerCase()
+        .replace(/\s*\([^)]*\)$/, "")
+        .replace(/\s+(parish|province)$/, "")
+        .replace(/^(province|colony) of /, "")
+    )
+    .filter(Boolean)
+    .join(", ");
+}
+
+const categoryExistsCache = new Map();
+
+/* Whether a WikiTree category page exists. Asked of the WikiTree site the user is on (so it
+works on staging too); false if the check fails. */
+function categoryExists(name) {
+  if (!categoryExistsCache.has(name)) {
+    const host = window.location?.hostname || "";
+    const origin = /(^|\.)wikitree\.com$/.test(host) ? window.location.origin : "https://www.wikitree.com";
+    const url = `${origin}/wiki/Category:${encodeURIComponent(name.replace(/ /g, "_"))}`;
+    const check =
+      typeof fetch === "function"
+        ? promiseWithTimeout(fetch(url, { method: "HEAD" }), 5000, `category check ${name}`)
+            .then((response) => response.ok)
+            .catch(() => false)
+        : Promise.resolve(false);
+    categoryExistsCache.set(name, check);
+  }
+  return categoryExistsCache.get(name);
+}
+
+/* The first "Town, County" form of the searched places that is a WikiTree category, or null. */
+async function findExistingTownCategory(searchLocations) {
+  const candidates = new Set();
+  for (const place of searchLocations) {
+    const parts = String(place)
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    if (parts.length >= 2) {
+      candidates.add(`${parts[0]}, ${parts[1]}`);
+    }
+  }
+  for (const candidate of candidates) {
+    if (isUsableLocationCategory(candidate, searchLocations) && (await categoryExists(candidate))) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+/**
+ * Whether a WT+ search result can stand as the category for a place.
+ * @param {string} category the category name
+ * @param {string[]} searchLocations the place strings that were searched; a category named
+ *   "<something>, <one of these>" is a thing inside the place (e.g. "Parramatta Rifle Club,
+ *   Parramatta, New South Wales"), not the place itself
+ */
+export function isUsableLocationCategory(category, searchLocations = []) {
+  if (!category || /Co\..*County/.test(category)) {
+    return false;
+  }
+  // The word list is for institutions; a place whose own name has one of the words
+  // ("Chapel Hill, North Carolina", "Temple, Texas") is still the place, but not
+  // "Cape Town, Primary Schools", where the word comes after the place's name.
+  if (!locationCategoryFilter(category)) {
+    const afterName = category.split(",").slice(1).join(",");
+    if (!isNamedAfterPlace(category, searchLocations) || (afterName && !locationCategoryFilter(afterName))) {
+      return false;
+    }
+  }
+  const lowerCategory = category.toLowerCase();
+  return !searchLocations.some((place) => place && lowerCategory.endsWith(", " + place.toLowerCase()));
+}
+
+/**
+ * Whether a category's own name (before the first comma) is the place's name, allowing for
+ * "County", "Parish", "Town" and similar ("Houston County, Georgia" for "Houston, Georgia",
+ * "Hobart Town, Van Diemen's Land" for "Hobart, Van Diemen's Land").
+ * @param {string} category the category name
+ * @param {string[]} searchLocations the place strings that were searched
+ */
+export function isNamedAfterPlace(category, searchLocations = []) {
+  const simplify = (name) =>
+    String(name || "")
+      .split(",")[0]
+      .trim()
+      .toLowerCase()
+      .replace(/\s*\((town|city|village|township|borough)\)$/, "")
+      .replace(/\s+(county|co\.|parish|township|borough|town)$/, "");
+  const categoryName = simplify(category);
+  return !!categoryName && searchLocations.some((place) => simplify(place) === categoryName);
 }
 
 function locationCategoryFilter(category) {
@@ -665,26 +926,26 @@ function locationCategoryFilter(category) {
   // Exclude institutional buildings and organizations - they are not geographic locations
   // These include: lodges, temples, churches, religious buildings, schools, hospitals, etc.
   const institutionalPatterns = [
-    /\blodge\b/i,
-    /\btemple\b/i,
-    /\bsynagogue\b/i,
-    /\bmosque\b/i,
-    /\bmonastery\b/i,
-    /\bconvent\b/i,
-    /\babbey\b/i,
-    /\bpriory\b/i,
-    /\bchapel\b/i,
-    /\bchurch\b/i,
-    /\bschool\b/i,
-    /\buniversity\b/i,
-    /\bcollege\b/i,
-    /\bhospital\b/i,
-    /\bhotel\b/i,
-    /\binn\b/i,
-    /\bpub\b/i,
-    /\btavern\b/i,
-    /\brifle\b/i,
-    /\bclub\b/i,
+    /\blodges?\b/i,
+    /\btemples?\b/i,
+    /\bsynagogues?\b/i,
+    /\bmosques?\b/i,
+    /\bmonaster(y|ies)\b/i,
+    /\bconvents?\b/i,
+    /\babbeys?\b/i,
+    /\bprior(y|ies)\b/i,
+    /\bchapels?\b/i,
+    /\bchurch(es)?\b/i,
+    /\bschools?\b/i,
+    /\buniversit(y|ies)\b/i,
+    /\bcolleges?\b/i,
+    /\bhospitals?\b/i,
+    /\bhotels?\b/i,
+    /\binns?\b/i,
+    /\bpubs?\b/i,
+    /\btaverns?\b/i,
+    /\brifles?\b/i,
+    /\bclubs?\b/i,
   ];
 
   for (const pattern of institutionalPatterns) {
