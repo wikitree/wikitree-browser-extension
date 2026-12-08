@@ -683,6 +683,8 @@ function locationCategoryFilter(category) {
     /\binn\b/i,
     /\bpub\b/i,
     /\btavern\b/i,
+    /\brifle\b/i,
+    /\bclub\b/i,
   ];
 
   for (const pattern of institutionalPatterns) {
