@@ -6,9 +6,9 @@
 body.page-Special_Surname h1 {
   width: auto;
 }
-#Sort-Table .pinkWall,
+:is(#Sort-Table, #watchlist-table) .pinkWall,
 body.watchlist table.wt.table .pinkWall,
-#Sort-Table .blueWall,
+:is(#Sort-Table, #watchlist-table) .blueWall,
 body.watchlist table.wt.table .blueWall {
   height: 1.5em;
   width: 10px;
@@ -17,15 +17,15 @@ body.watchlist table.wt.table .blueWall {
   margin: 0;
   border-radius: 0;
 }
-#Sort-Table .bricks {
+:is(#Sort-Table, #watchlist-table) .bricks {
   float: right;
 }
-#Sort-Table span.index {
+:is(#Sort-Table, #watchlist-table) span.index {
   width: 2em;
   display: inline-block;
   text-align: center;
 }
-body.darkMode #Sort-Table span.index {
+body.darkMode :is(#Sort-Table, #watchlist-table) span.index {
   color: #333333;
 }
 tr.surnameTableHeaderRow #birthLocation {
@@ -39,11 +39,11 @@ th#PMHeader {
   width: 7em;
 }
 
-#Sort-Table span.PM,
-#Sort-Table span.yourAncestor,
-#Sort-Table span.checkLNC,
-#Sort-Table span.orphan,
-#Sort-Table span.TL,
+:is(#Sort-Table, #watchlist-table) span.PM,
+:is(#Sort-Table, #watchlist-table) span.yourAncestor,
+:is(#Sort-Table, #watchlist-table) span.checkLNC,
+:is(#Sort-Table, #watchlist-table) span.orphan,
+:is(#Sort-Table, #watchlist-table) span.TL,
 body.watchlist table.wt.table span.PM,
 body.watchlist table.wt.table span.yourAncestor,
 body.watchlist table.wt.table span.checkLNC,
@@ -60,8 +60,8 @@ body.watchlist table.wt.table span.TL {
   font-size: 0.7em;
 }
 
-#Sort-Table span.PM.watchlist,
-#Sort-Table span.TL.watchlist,
+:is(#Sort-Table, #watchlist-table) span.PM.watchlist,
+:is(#Sort-Table, #watchlist-table) span.TL.watchlist,
 body.watchlist table.wt.table span.PM.watchlist,
 body.watchlist table.wt.table span.TL.watchlist {
   position: static;
@@ -70,7 +70,7 @@ body.watchlist table.wt.table span.TL.watchlist {
   cursor: default;
 }
 
-#Sort-Table span.orphan,
+:is(#Sort-Table, #watchlist-table) span.orphan,
 body.watchlist table.wt.table span.orphan {
   display: inline-block;
   position: absolute;
@@ -83,7 +83,7 @@ body.watchlist table.wt.table span.orphan {
   border-radius: 50%;
 }
 
-#Sort-Table span.checkLNC,
+:is(#Sort-Table, #watchlist-table) span.checkLNC,
 body.watchlist table.wt.table span.checkLNC {
   left: -5.2em;
   border-radius: 50%;
@@ -93,7 +93,7 @@ body.watchlist table.wt.table span.checkLNC {
   font-weight: bold;
 }
 
-#Sort-Table span.yourAncestor,
+:is(#Sort-Table, #watchlist-table) span.yourAncestor,
 body.watchlist table.wt.table span.yourAncestor {
   left: -4em;
   border-radius: 50%;
@@ -101,18 +101,18 @@ body.watchlist table.wt.table span.yourAncestor {
   color: white;
   padding: 0.2em 0.5em;
 }
-#Sort-Table tr[data-manager] td,
+:is(#Sort-Table, #watchlist-table) tr[data-manager] td,
 body.watchlist table.wt.table tr[data-manager] td {
   position: relative;
 }
 
-#Sort-Table,
+:is(#Sort-Table, #watchlist-table),
 body.watchlist table.wt.table {
   background-color: #ffffff;
 }
-#Sort-Table.wide,
-#Sort-Table.wide th,
-#Sort-Table.wide td,
+:is(#Sort-Table, #watchlist-table).wide,
+:is(#Sort-Table, #watchlist-table).wide th,
+:is(#Sort-Table, #watchlist-table).wide td,
 body.watchlist table.wt.table.wide,
 body.watchlist table.wt.table.wide th,
 body.watchlist table.wt.table.wide td {
@@ -121,7 +121,7 @@ body.watchlist table.wt.table.wide td {
   table-layout: auto;
 }
 
-#Sort-Table span.index,
+:is(#Sort-Table, #watchlist-table) span.index,
 body.watchlist table.wt.table span.index {
   padding: 1px;
   border-radius: 50%;
@@ -160,7 +160,7 @@ body.watchlist table.wt.table span.index {
   padding: 0;
 }
 
-#Sort-Table td .home,
+:is(#Sort-Table, #watchlist-table) td .home,
 body.watchlist table.wt.table td .home {
   width: 1em;
   cursor: pointer;
@@ -168,15 +168,15 @@ body.watchlist table.wt.table td .home {
   filter: hue-rotate(40deg) brightness(1.2);
 }
 
-#Sort-Table.wide tbody td:first-child {
+:is(#Sort-Table, #watchlist-table).wide tbody td:first-child {
   padding-right: 3em;
 }
 
-#Sort-Table td.suggestion.stale {
+:is(#Sort-Table, #watchlist-table) td.suggestion.stale {
   background-color: #ccc;
 }
 
-#Sort-Table th.profile-note {
+:is(#Sort-Table, #watchlist-table) th.profile-note {
   font-size: 1.2em;
 }
 

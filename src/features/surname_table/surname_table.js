@@ -38,6 +38,10 @@ const diedYoungImageMap = {
 
 const dateRegex = /((bef|aft|abt)?\s*(\d{1,2}\s)?(\w+\s)?\d{3,4})/i;
 
+// The results table: #Sort-Table on the Search page, #watchlist-table on the Watchlist
+// (which used to be #Sort-Table, without a <thead>).
+const RESULT_TABLE_SELECTOR = "#Sort-Table, #watchlist-table";
+
 const ExtraColumn = {
   NOTES: "notes",
   DIST_REL: "distance",
@@ -87,7 +91,7 @@ function waitForTableAndModify() {
   if (window._searchOrWatchTablePresent) return;
 
   const tryInit = (observer) => {
-    const $table = $("#Sort-Table");
+    const $table = $(RESULT_TABLE_SELECTOR).first();
     if (!$table.length) return;
 
     // Do not add distance and relationship to Watchlist Free-Space Profiles
@@ -504,7 +508,7 @@ function addAdditionalColumns($table) {
           });
         }
 
-        if ($table.prop("id") === "Sort-Table") addCustomSorters($table.get(0));
+        addCustomSorters($table.get(0));
       })
     );
   }, 0);
@@ -516,13 +520,13 @@ function addAdditionalColumns($table) {
 
 /**
  * Attach click‑to‑sort handlers to the pseudo‑headers we inject into
- * <table id="Sort-Table"> on the global Search page.
+ * results table on the Search and Watchlist pages.
  *
- * @param {HTMLTableElement} table  #Sort-Table element.
+ * @param {HTMLTableElement} table  #Sort-Table or #watchlist-table element.
  */
 function addCustomSorters(table) {
   function attach(className, mode) {
-    const th = table.querySelector(`#Sort-Table .${className}`);
+    const th = table.querySelector(`.${className}`);
     if (!th || th.dataset.wbeSortReady) return;
 
     /* add arrow icon */
@@ -655,10 +659,11 @@ const originalCol = {
     death: 2,
     manager: 3,
   },
+  // The Watchlist has no Manager column now; the "M" badge in the name cell only marks your own profiles.
   watchList: {
     birth: 1,
     death: null,
-    manager: 3,
+    manager: null,
   },
 };
 
@@ -993,7 +998,8 @@ async function initSurnameTableSorting() {
   const rows = $($theTable).find("tbody").first().children("tr");
   rows.each(function () {
     const $this = $(this);
-    let managerTD = $this.find("td").eq(indexOf("manager"));
+    const managerIdx = indexOf("manager");
+    const managerTD = managerIdx == null ? $() : $this.find("td").eq(managerIdx);
     const birthTD = $this.find("td").eq(indexOf("birth"));
 
     if (managerTD.find("a").length) {
@@ -1037,7 +1043,7 @@ async function initSurnameTableSorting() {
     // Note: here we only add the column in the header row of the watchlist
     const dDateHeader = $("<th>Death Date</th>");
     // add new death date column after the birth/death column
-    dDateHeader.insertAfter(rows.first().find("th").eq(indexOf("birth")));
+    dDateHeader.insertAfter($headerRow.find("th").eq(indexOf("birth")));
   }
 
   //////////////////////////////////////////////////////////
@@ -1664,10 +1670,7 @@ async function addWideTableButton() {
   // Handle button click to toggle table width
   wideTableButton.on("click", function (e) {
     e.preventDefault();
-    let theTable = $("#Sort-Table");
-    if (isSpecialWatchedList) {
-      theTable = $("body.watchlist table.wt.table");
-    }
+    const theTable = $theTable;
     if (!theTable.hasClass("wide")) {
       console.log("Making table wide");
       makeTableWide(theTable);
@@ -1684,7 +1687,7 @@ async function addWideTableButton() {
 
 function applyTableModification($table) {
   // Until WT fixes their bad HTML, we need to fix the width:40 styles on the <th> elements to widht:40%
-  document.querySelectorAll('#Sort-Table th[style*="width:40;"]').forEach((th) => {
+  $table.get(0).querySelectorAll('th[style*="width:40;"]').forEach((th) => {
     let style = th.getAttribute("style");
     // Replace "width:40;" with "width:40%;"
     style = style.replace(/\bwidth\s*:\s*40\s*;?/i, "width:40%;");
@@ -1696,9 +1699,9 @@ function applyTableModification($table) {
   $("tr.filter-row").remove();
   addFilters($table, 5);
 
-  // #Sort-Table on Search page has a thead which #Sort-Table on Watched List page does not
+  // The header row is in a <thead> on both pages now; the old Watchlist table had none
   $headerRow = $table.find("thead tr:first-child");
-  if (isSpecialWatchedList) {
+  if (!$headerRow.length) {
     $headerRow = $table.find("tr:first-child");
   }
   $theTbody = $table.find("tbody");

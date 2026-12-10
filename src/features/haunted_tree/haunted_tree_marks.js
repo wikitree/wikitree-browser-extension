@@ -8,7 +8,7 @@ import { personFromProfilePage } from "./haunted_tree_page";
 
 // The name links in each kind of list
 const NAME_LINKS = [
-  "#Sort-Table tr a.text-no-break", // Watchlist and search results
+  "#Sort-Table tr a.text-no-break, #watchlist-table tr a.text-no-break", // Search results and Watchlist
   "#People dl.profiles dt.profile--name > a", // Surname pages (/genealogy/SURNAME)
 ].join(", ");
 
