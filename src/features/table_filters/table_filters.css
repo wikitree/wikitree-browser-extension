@@ -43,7 +43,7 @@ body.watchlist .surnameTableHeaderRow a[title*="by last edit"] + img.sort-arrow 
   vertical-align: middle;
 }
 
-#Sort-Table .filter-row span.select2-selection__rendered {
+:is(#Sort-Table, #watchlist-table) .filter-row span.select2-selection__rendered {
   min-width: 2em;
   padding-left: 4px;
   padding-right: 15px;

@@ -507,6 +507,32 @@ WikiTreeAPI.getConnections = async function (appId, keys, fields = [], options =
 };
 
 /**
+ * Get the FamilySearch IDs linked to a person profile (the list on Special:EditFamilySearch).
+ *
+ * Not in the wikitree-api docs on GitHub; it is listed by api.php?action=help and used by the FS Match app
+ * (apps.wikitree.com/apps/fs-match). It needs the Apps login AND the profile on the member's Trusted List
+ * (watchlist): otherwise the API answers [{"status":"Permission denied"}], even for open profiles such as
+ * Lincoln-1. The appId makes no difference. Success is [{"status":0,"connections":[...]}].
+ *
+ * The companion write actions are addPersonFSConnection (key, fs_id, fs_modified "YYYY-MM-DD HH:MM:SS",
+ * certainty "certain"|"uncertain") and removePersonFSConnection (key, fs_id).
+ *
+ * @param {*} appId An application id (any string). 'WBE_' will be prepended if not present already
+ * @param {string|number} key WikiTree ID or numeric user_id
+ * @returns {Promise<Array<object>>} One entry per linked FamilySearch person, [] if none. All values are strings:
+ *          { mUserId (profile's numeric Id), mFSId ("9JF1-JD9"), mCertainty ("certain"|"uncertain"),
+ *            mAddedBy, mAddedOn, mUpdatedBy, mUpdatedOn (member Ids and "YYYY-MM-DD HH:MM:SS"),
+ *            mFSModified (the FamilySearch person's last-modified time when it was linked) }.
+ *          Throws an Error whose message is the API status (e.g. "Permission denied") when the API refuses.
+ */
+WikiTreeAPI.getPersonFSConnections = async function (appId, key) {
+  const result = await WikiTreeAPI.postToAPI({ appId: appId, action: "getPersonFSConnections", key: key });
+  const item = result?.[0];
+  if (item?.status) throw new Error(item.status);
+  return Array.isArray(item?.connections) ? item.connections : [];
+};
+
+/**
  * To get the Watchlist for the logged in user, we POST to the API's getWatchlist action. When we get a result back,
  * we leave the result as an array of objects
  * Note that postToAPI returns the Promise from JavaScript's fetch() call.
