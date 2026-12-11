@@ -7,7 +7,7 @@ import * as Diff from "diff";
 import { getFeatureOptions } from "../../core/options/options_storage";
 import { SHARED_AI_KEY_IDS, SHARED_AI_MODEL_CONFIG, aiConfigFor } from "../../core/options/shared_ai_options";
 import { isIansProfile } from "../../core/pageType";
-import { addWorking, getBioText, removeWorking, removeWorkingNote, setBioText, showWorkingNote } from "./editorUtils.js";
+import { addWorking, findAutoBioCommentStart, getBioText, removeWorking, removeWorkingNote, setBioText, showWorkingNote } from "./editorUtils.js";
 import { listenForSlowAi } from "../../core/ai_slow_notice";
 import { initBioCheck } from "../bioCheck/bioCheck.js";
 import { AUTO_BIO_MARKER } from "./autoBioConstants.js";
@@ -126,7 +126,8 @@ export function addErrorMessage() {
   }
 }
 
-export function addAutoBioUI() {
+export async function addAutoBioUI() {
+  const bioText = await getBioText();
   removeAutoBioUI(); // Clean up first
 
   // Status message
@@ -207,19 +208,19 @@ export function addAutoBioUI() {
     }
 
     const removeButton = $("<button id='removeAutoBio' class='small editToolbarButton'>Undo Auto Bio</button>");
-    removeButton.on("click", function (e) {
+    removeButton.on("click", async function (e) {
       e.preventDefault();
       if (window.autoBio_originalBio) {
-        setBioText(window.autoBio_originalBio, "replace");
+        await setBioText(window.autoBio_originalBio, "replace");
       } else {
         // Fallback: Try to extract text AFTER the marker (which is where we put the Old Bio now)
-        let bioNow = getBioText();
+        let bioNow = await getBioText();
         let oldBio = bioNow.replace(/^.*?--- WikiTree Browser Extension Auto Bio ---[\s\S]+?-->\s*/s, "");
         // Ensure oldBio (Base) doesn't have the Auto Bio marker/comments causing diff noise on the left side
         // This handles cases where we fell back to 'lastGenerated' which includes comments
         // We use a generic comment remover to be absolutely sure no instructions leak into the Diff view.
         oldBio = oldBio.replace(/<!--[\s\S]*?-->/g, "").trim();
-        setBioText(oldBio, "replace");
+        await setBioText(oldBio, "replace");
       }
       restoreAutoBioFormState(window.autoBio_originalFields);
       removeAutoBioUI();
@@ -233,30 +234,15 @@ export function addAutoBioUI() {
     buttonBox.append(removeButton);
 
     // Check if we have an "Old Bio" to delete
-    if (getBioText().includes("<!-- Old Bio -->") || getBioText().includes("<!--")) {
+    if (bioText.includes("<!-- Old Bio -->") || bioText.includes("<!--")) {
       const deleteButton = $("<button id='deleteOldBio' class='small editToolbarButton'>Delete Old Bio</button>");
-      deleteButton.on("click", function (e) {
+      deleteButton.on("click", async function (e) {
         e.preventDefault();
-        let text = getBioText();
+        const button = $(this);
+        let text = await getBioText();
 
-        // Find the start of the Auto Bio message
-        // The message is a comment containing "WikiTree Browser Extension Auto Bio"
-        const marker = "WikiTree Browser Extension Auto Bio";
-        const commentStart = "<!--";
-
-        let headerIndex = -1;
-
-        // We need to find the specific comment block
-        // A simple indexOf matching might be risky if they have the text elsewhere,
-        // but it's unlikely another comment has this exact string unless it IS the auto bio marker.
-        // We iterate specifically to find the COMMENT containing the marker.
-
-        const regex = /<!--[\s\S]*?WikiTree Browser Extension Auto Bio[\s\S]*?-->/g;
-        const match = regex.exec(text);
-
-        if (match) {
-          headerIndex = match.index;
-        }
+        // The Auto Bio message is a comment above the old bio
+        const headerIndex = findAutoBioCommentStart(text);
 
         if (headerIndex !== -1) {
           // Delete everything from the start of the message to the end
@@ -269,8 +255,8 @@ export function addAutoBioUI() {
           }
         }
 
-        setBioText(text, "replace");
-        $(this).remove();
+        await setBioText(text, "replace");
+        button.remove();
         $("#deleteOldBioMessage").remove();
       });
       buttonBox.append(deleteButton);
@@ -457,7 +443,7 @@ function showAIResult(aiBio, cleanBaseBio, fullOriginalText) {
     leftPane.scrollTop(rightPane.scrollTop());
   });
 
-  $("#acceptAIBio").on("click", function (e) {
+  $("#acceptAIBio").on("click", async function (e) {
     e.preventDefault();
 
     let finalBio = $("#aiBioTextarea").val().trim();
@@ -475,7 +461,7 @@ function showAIResult(aiBio, cleanBaseBio, fullOriginalText) {
       }
     }
 
-    setBioText(finalBio, "replace");
+    await setBioText(finalBio, "replace");
     $("#aiBioReviewBox").remove();
   });
 
@@ -492,6 +478,7 @@ export function removeAutoBioUI() {
   $("#removeAutoBio").off("click"); // New remove button uses direct click
   $("#improveAI").off("click"); // New AI button uses direct click
   $("#wpTextbox1").off("input blur", removeOldBioMessage);
+  $(document).off("input focusout", ".CodeMirror", removeOldBioMessage);
   $("#wpSave").off("mouseover", removeOldBioMessage);
   // Remove the delete old bio message
   if ($("#deleteOldBioMessage").length) {
@@ -499,10 +486,12 @@ export function removeAutoBioUI() {
   }
 }
 
-export function checkForAutoBioMarker() {
-  if (getBioText().includes(AUTO_BIO_MARKER)) {
-    addAutoBioUI();
+export async function checkForAutoBioMarker() {
+  if ((await getBioText()).includes(AUTO_BIO_MARKER)) {
+    await addAutoBioUI();
     $("#wpTextbox1").on("input blur", removeOldBioMessage);
+    // (with the enhanced editor on, the box is hidden and gets no events; delegated, as switching it rebuilds it)
+    $(document).on("input focusout", ".CodeMirror", removeOldBioMessage);
     $("#wpSave").on("mouseover", removeOldBioMessage);
   } else {
     removeAutoBioUI();

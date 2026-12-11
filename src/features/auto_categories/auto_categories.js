@@ -4,7 +4,15 @@ import { getFeatureOptions } from "../../core/options/options_storage";
 import { profilePerson } from "../../core/common";
 import { showCopyMessage } from "../access_keys/access_keys";
 import { loadAutoBioModule } from "../auto_bio/auto_bio_loader";
-import { findItemsMissingFromText, getPreBioTextLines } from "../auto_bio/preBioUtils";
+import { findFirstAddedLineOffset, findItemsMissingFromText, getPreBioTextLines } from "../auto_bio/preBioUtils";
+import {
+  DeactivateEnhancedEditorIfPresent,
+  ReactivateEnhancedEditorIfNeeded,
+  enhancedEditorOn,
+  readEnhancedEditor,
+  revealInBiography,
+  writeEnhancedEditor,
+} from "../../core/enhancedEditor";
 
 const WBE_AUTO_CAT_APP_ID = "WBE_auto_categories";
 
@@ -32,11 +40,27 @@ export async function addAutoCategories() {
   } = await loadAutoBioModule();
 
   addWorking();
+  let editor = null;
+  let toggledEditor = false;
+  let addedAt = null;
   try {
     window.autoBioOptions = await getFeatureOptions("autoBio");
     window.autoCategoriesOptions = await getFeatureOptions("autoCategories");
 
+    /* With the enhanced editor (CodeMirror) on, the box is out of date: read the editor and copy its text
+    into the box, so the Auto Bio helpers below, which read the box, see it too. The result goes back into
+    the editor as one undoable change, so it isn't switched off and on (which loses undo, cursor and
+    scroll, 2026-12-11). If the editor can't be read, fall back to switching it off for the run. */
+    if (enhancedEditorOn()) {
+      editor = await readEnhancedEditor();
+      if (editor) {
+        $("#wpTextbox1").val(editor.text);
+      } else {
+        toggledEditor = DeactivateEnhancedEditorIfPresent();
+      }
+    }
     let currentBio = $("#wpTextbox1").val();
+    const originalBio = currentBio;
 
     /* Keep any text that's above the Biography heading (notes, disambiguation, etc.)
     exactly as we found it. Auto Categories is only here to add categories, so unlike
@@ -124,14 +148,6 @@ export async function addAutoCategories() {
     // Get the text of the stuff before the bio
     let stuffBeforeTheBioText = await getStuffBeforeTheBioText();
 
-    // Switch off the enhanced editor if it's on
-    let enhanced = false;
-    let enhancedEditorButton = $("#toggleMarkupColor");
-    if (enhancedEditorButton.attr("value") == "Turn Off Enhanced Editor") {
-      enhancedEditorButton.trigger("click");
-      enhanced = true;
-    }
-
     /* Everything above the Biography heading is about to be replaced by stuffBeforeTheBioText,
     which only has categories and boxes. So a sticker from up there has to go under the heading,
     unless it's already there. (Only look under the heading: a sticker that's above it now will
@@ -157,11 +173,25 @@ export async function addAutoCategories() {
         `${stuffBeforeTheBioText}== Biography ==${afterBioHeading.replace(/\n+$/, "")}`
       );
     }
-    // Add the text to the textarea and switch back to the enhanced editor if it was on
-    $("#wpTextbox1").val(currentBio);
-    if (enhanced == true) {
-      enhancedEditorButton.trigger("click");
+    if (editor) {
+      if (currentBio !== originalBio) {
+        // Only the part up to the end of the Biography heading changes: a cursor below it moves with its text.
+        const headingEnd = (text) => {
+          const match = text.match(/^(.*?)== ?Biography ?==/is);
+          return match ? match[0].length : 0;
+        };
+        const oldEnd = headingEnd(originalBio);
+        const newEnd = headingEnd(currentBio);
+        const shift = (offset) => (offset >= oldEnd ? offset + newEnd - oldEnd : Math.min(offset, newEnd));
+        if (!(await writeEnhancedEditor(currentBio, shift(editor.from), shift(editor.to)))) {
+          // (the editor went away during the run: the box is what's left)
+          $("#wpTextbox1").val(currentBio);
+        }
+      }
+    } else {
+      $("#wpTextbox1").val(currentBio);
     }
+    addedAt = findFirstAddedLineOffset(originalBio, currentBio);
   } catch (error) {
     if (WikiTreeAPI.isLikelyAppsServerAccessError(error)) {
       showCopyMessage(WikiTreeAPI.getAppsServerAccessErrorMessage("Auto Categories"), true);
@@ -169,6 +199,9 @@ export async function addAutoCategories() {
     }
     throw error;
   } finally {
+    ReactivateEnhancedEditorIfNeeded(toggledEditor);
     removeWorking();
   }
+  // Scroll to what was added (if anything was), as Genie and WT+ do.
+  if (addedAt !== null) await revealInBiography(addedAt);
 }

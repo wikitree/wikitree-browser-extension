@@ -45,6 +45,7 @@ import {
   tidyCensusResidence,
 } from "./censusNarrativeUtils.js";
 import { addWorking, getBioText, removeWorking, setBioText } from "./editorUtils.js";
+import { revealInBiography } from "../../core/enhancedEditor";
 import { assignPersonNames, setOrderBirthDate } from "./auto_bio_person.js";
 // Find a Grave citation helpers removed per user request
 import {
@@ -5535,13 +5536,15 @@ async function fixLocations() {
 }
 
 export async function generateBio() {
-  window.autoBio_originalBio = getBioText(); // Capture original text before any changes
+  window.autoBio_originalBio = await getBioText(); // Capture original text before any changes (and bring the box up to date)
   window.autoBio_originalFields = captureAutoBioFormState();
-  await loadUSStates();
-  await loadFirstNameVariants();
-  templatesObject = await getTemplates();
+  addWorking(); // (before the loading below, which can take a while the first time)
 
   try {
+    await loadUSStates();
+    await loadFirstNameVariants();
+    templatesObject = await getTemplates();
+
     window.autoBioNotes = [];
 
     // Sort First Name Variants by length
@@ -5551,7 +5554,6 @@ export async function generateBio() {
       });
     }
 
-    addWorking();
     const currentBio = $("#wpTextbox1").val();
     localStorage.setItem("previousBio", currentBio);
 
@@ -6471,12 +6473,13 @@ export async function generateBio() {
     const finalOutput = outputText.replace(/(\s\.)(?=\s|$)/g, "");
     window.autoBio_cleanDraft = finalOutput;
     window.autoBio_lastGenerated = finalOutput; // Legacy support
-    setBioText(finalOutput);
+    await setBioText(finalOutput);
     removeWorking();
 
     console.log("references", window.references);
 
-    addAutoBioUI(); // Add the Auto Bio UI buttons
+    await addAutoBioUI(); // Add the Auto Bio UI buttons
+    await revealInBiography(0); // Show the new biography, which went in at the top
   } catch (error) {
     console.log(error);
     removeWorking();

@@ -317,3 +317,16 @@ export function findItemsMissingFromText(items = [], bioText = "") {
     return !bioText.includes(trimmedItem);
   });
 }
+
+// Where the first line of newText that oldText doesn't have starts, or null when there is none: what to scroll to
+// after Auto Categories. Lines that were only moved, or respaced ("[[Category:X]]" for "[[Category: X]]"), aren't new.
+export function findFirstAddedLineOffset(oldText = "", newText = "") {
+  const key = (line) => line.replace(/\s+/g, "").toLowerCase();
+  const oldLines = new Set(oldText.split("\n").map(key));
+  let offset = 0;
+  for (const line of newText.split("\n")) {
+    if (key(line) && !oldLines.has(key(line))) return offset;
+    offset += line.length + 1;
+  }
+  return null;
+}

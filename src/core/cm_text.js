@@ -55,16 +55,21 @@ Each way data-done is "true" when there was an editor.
     const from = Number(script.getAttribute("data-from")) || 0;
     const to = Number(script.getAttribute("data-to")) || from;
     const scroll = editor.getScrollInfo();
+    const select = () => editor.setSelection(editor.posFromIndex(from), editor.posFromIndex(to), { scroll: false });
     editor.operation(() => {
       if (editor.getValue() !== text) {
         const doc = editor.getDoc();
         doc.replaceRange(text, doc.posFromIndex(0), doc.posFromIndex(doc.getValue().length), "+input");
       }
-      editor.setSelection(editor.posFromIndex(from), editor.posFromIndex(to));
+      select();
     });
-    editor.scrollTo(scroll.left, scroll.top);
     editor.save();
+    // Replacing the text while the focus is elsewhere (a menu was clicked) leaves the browser's caret at the end
+    // of it, and focusing makes CodeMirror take that as the cursor and scroll there (2026-12-11). So the selection
+    // and the scroll position are put back after the focus, not before.
     editor.focus();
+    select();
+    editor.scrollTo(scroll.left, scroll.top);
   } else {
     script.setAttribute("data-text", editor.getValue());
     script.setAttribute("data-from", String(editor.indexFromPos(editor.getCursor("from"))));

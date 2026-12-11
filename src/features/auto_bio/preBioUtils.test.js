@@ -1,5 +1,6 @@
 import {
   extractPreBioNotes,
+  findFirstAddedLineOffset,
   findGenealogicallyDefinedLinePlacement,
   findItemsMissingFromText,
   findTemplateDefinition,
@@ -386,5 +387,25 @@ describe("findItemsMissingFromText", () => {
     const line = "'''[[Space:Genealogically Defined|Genealogically Defined]]'''";
     expect(findItemsMissingFromText([line], `\n${line}\n`)).toEqual([]);
     expect(findItemsMissingFromText([line, ""], "\nText")).toEqual([line]);
+  });
+});
+
+describe("findFirstAddedLineOffset", () => {
+  const bio = "== Biography ==\nText.\n";
+
+  test("finds the first added category, at the top or below others", () => {
+    expect(findFirstAddedLineOffset(bio, `[[Category: A]]\n${bio}`)).toBe(0);
+    expect(findFirstAddedLineOffset(`[[Category: A]]\n${bio}`, `[[Category: A]]\n[[Category: B]]\n${bio}`)).toBe(16);
+  });
+
+  test("finds a sticker added under the heading", () => {
+    expect(findFirstAddedLineOffset(bio, "== Biography ==\n{{Sticker}}\nText.\n")).toBe(16);
+  });
+
+  test("is null when lines were only removed, moved or respaced", () => {
+    expect(findFirstAddedLineOffset(bio, bio)).toBeNull();
+    expect(
+      findFirstAddedLineOffset(`[[Category:A]]\n\n[[Category: B]]\n${bio}`, `[[Category: B]]\n[[Category: A]]\n${bio}`)
+    ).toBeNull();
   });
 });
