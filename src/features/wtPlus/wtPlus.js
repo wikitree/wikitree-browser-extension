@@ -6,7 +6,8 @@ import { mainDomain, isWikiEdit, isProfileEdit } from "../../core/pageType";
 import { shouldInitializeFeature, getFeatureOptions } from "../../core/options/options_storage";
 import { dataTables, dataTableTemplateFindByName, dataTablesLoad } from "../../core/API/wtPlusData";
 import { selectCIB } from "./wtPlusDialogs";
-import { readEnhancedEditor, writeEnhancedEditor } from "../../core/enhancedEditor";
+import { readEnhancedEditor, writeEnhancedEditor, revealInBiography, flashInEnhancedEditor } from "../../core/enhancedEditor";
+import { templateSlot, slotLookup, placeTemplate, findTemplateInText } from "./templatePlacement";
 
 export const tb = {};
 
@@ -307,11 +308,36 @@ const urlMappings = [
 
 /* Setting result */
 
+// A short note that fades away (the extension's .copied-message style, core/common.css).
+export function wtPlusNotice(message) {
+  const note = document.createElement("div");
+  note.className = "copied-message";
+  note.textContent = message;
+  document.body.appendChild(note);
+  setTimeout(() => note.remove(), 4000);
+}
+
+// Points out from..to in the biography without changing it. The enhanced editor highlights it for a few
+// seconds, with the cursor at its start (a selection would paint over the highlight); the plain box,
+// which can't highlight, selects it.
+export async function wtSelectInEdit(from, to) {
+  if (tb.editorText) {
+    await writeEnhancedEditor(tb.textAll, from, from);
+    if (await flashInEnhancedEditor(from, to)) return true;
+  } else {
+    tb.elText.focus();
+    tb.elText.setSelectionRange(from, to);
+  }
+  return revealInBiography(from);
+}
+
+// Resolves once the text is in the editor.
 export function wtUpdateEdit() {
+  let written = Promise.resolve();
   if (tb.editorText) {
     // The enhanced editor is on: the result goes into it (one undoable change), and it copies it to the box.
     tb.elText.value = tb.textResult;
-    writeEnhancedEditor(tb.textResult, tb.selStart, tb.selEnd);
+    written = writeEnhancedEditor(tb.textResult, tb.selStart, tb.selEnd);
   } else {
     if (tb.elEnhancedActive) {
       tb.elEnhanced.click();
@@ -353,6 +379,7 @@ export function wtUpdateEdit() {
   //      } else {
   //        textbox.fireEvent("onchange");
   //      }
+  return written;
 }
 
 /**************************/
@@ -360,6 +387,30 @@ export function wtUpdateEdit() {
 /**************************/
 
 function editTemplate(summaryPrefix) {
+  // A new box or sticker on a profile goes in its place (Help:Biographies#Proper_order), not at the cursor.
+  // (isProfileEdit, not tb.nameSpace: that looks for an "Edit Person" title, and the page is now "Edit Profile of …")
+  tb.placeAt = summaryPrefix === "Added" && isProfileEdit ? templateSlot(tb.template) : null;
+  // A box or sticker is only wanted once: if it's already there, open that one instead (2026-12-11).
+  const existing = tb.placeAt !== null && tb.template ? findTemplateInText(tb.textAll, tb.template.name) : null;
+  if (existing) {
+    const name = tb.template.name;
+    tb.textBefore = tb.textAll.slice(0, existing.start);
+    tb.textSelected = tb.textAll.slice(existing.start, existing.end);
+    tb.textAfter = tb.textAll.slice(existing.end);
+    tb.selStart = existing.start;
+    tb.selEnd = existing.end;
+    paramsFromSelection();
+    if (!tb.template) return;
+    editTemplate("Edited");
+    tb.elDlg
+      .querySelector("h3")
+      ?.insertAdjacentHTML(
+        "afterend",
+        '<p class="wtPlusAlreadyThere">' + name + " is already on this profile, so this edits it rather than adding another.</p>"
+      );
+    wtSelectInEdit(existing.start, existing.end);
+    return;
+  }
   if (tb.template) {
     var group, groupExpanded;
     tb.elDlg.innerHTML =
@@ -580,6 +631,15 @@ function wtCategorySuggestionItemRender(item, search) {
 }
 
 */
+// The slot of each template in WT+'s data, by name (for the boxes and stickers already in a biography).
+let slotOfCache = null;
+function templateSlotOf() {
+  if (!slotOfCache || slotOfCache.templates !== dataTables.templates) {
+    slotOfCache = { templates: dataTables.templates, slotOf: slotLookup(dataTables.templates || []) };
+  }
+  return slotOfCache.slotOf;
+}
+
 function onDlgEditTemplateBtn(update) {
   tb.elDlg.close();
   if (update === "1") {
@@ -619,14 +679,26 @@ function onDlgEditTemplateBtn(update) {
       }
     }
     tb.inserttext = "{{" + tb.template.name + tb.inserttext + line + "}}";
-    tb.inserttext += tb.textAfter[0] === "\n" ? "" : line;
-
-    tb.textResult = tb.textBefore + tb.inserttext + tb.textAfter;
-    tb.selStart = tb.textBefore.length;
-    tb.selEnd = tb.selStart + tb.inserttext.length;
+    const placed =
+      tb.placeAt !== null && tb.placeAt !== undefined
+        ? placeTemplate(tb.textAll, tb.inserttext, tb.placeAt, templateSlotOf())
+        : null;
+    if (placed) {
+      // (the selection, if any, stays as it was: nothing is replaced)
+      tb.textResult = placed.text;
+      tb.selStart = placed.start;
+      tb.selEnd = placed.end;
+    } else {
+      tb.inserttext += tb.textAfter[0] === "\n" ? "" : line;
+      tb.textResult = tb.textBefore + tb.inserttext + tb.textAfter;
+      tb.selStart = tb.textBefore.length;
+      tb.selEnd = tb.selStart + tb.inserttext.length;
+    }
     tb.birthLocationResult = "";
     tb.deathLocationResult = "";
-    wtUpdateEdit();
+    const written = wtUpdateEdit();
+    // Show where it went, which may be far from where the cursor was.
+    if (placed) written.then(() => revealInBiography(placed.start));
   }
   tb.elDlg.innerHTML = "";
   tb.addToSummary = "";
@@ -1177,15 +1249,14 @@ function posToOffset(txt, pos) {
 export async function wtPlus(params) {
   // With the enhanced editor on, work on its text where it is (core/cm_text.js), rather than
   // switching it off (2026-10-14). Only if that fails is it switched off, as before.
+  // (The category picker was left switching it off and on until 2026-12-11.)
   tb.editorText = null;
-  if (params.action !== "AddCIBCategory") {
-    if (tb.elText.style.display == "none") {
-      tb.editorText = await readEnhancedEditor();
-      if (!tb.editorText) {
-        alert("Enhanced editor is not supported.\n\nTurning it off to use the extension.");
-        tb.elEnhanced.click();
-        console.log("wt+");
-      }
+  if (tb.elText.style.display == "none") {
+    tb.editorText = await readEnhancedEditor();
+    if (!tb.editorText && params.action !== "AddCIBCategory") {
+      alert("Enhanced editor is not supported.\n\nTurning it off to use the extension.");
+      tb.elEnhanced.click();
+      console.log("wt+");
     }
   }
 

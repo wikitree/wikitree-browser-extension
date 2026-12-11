@@ -74,3 +74,23 @@ dialog textarea {
 #wtPlusLegendBtn:hover .wtPlusLegend {
   display: block;
 }
+
+/* Something already on the profile, pointed out instead of added again (2026-12-11) */
+/* (WikiTree colours links and templates with !important rules as specific as
+   "html body.darkMode div.CodeMirror span.cm-mw-link-pagename", and the mark's class goes on those same
+   spans, so this has to be more specific still) */
+html body div.CodeMirror span.wbe-cm-flash.wbe-cm-flash.wbe-cm-flash {
+  background: #ffe270 !important;
+  background-color: #ffe270 !important;
+  color: #000 !important;
+}
+html body div.CodeMirror span.wbe-cm-flash {
+  outline: 2px solid #e0a800;
+}
+.wtPlusAlreadyThere {
+  margin: 4px 10px 8px;
+  padding: 4px 8px;
+  background: #fff6cc;
+  border-left: 4px solid #e0a800;
+  color: #000;
+}

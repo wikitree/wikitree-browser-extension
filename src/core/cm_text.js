@@ -14,6 +14,8 @@ data-op="show": scrolls the editor so the text at offset data-from is at the top
 2026-10-24), without moving the cursor.
 data-op="select": selects data-from..data-to (the cursor, when they're the same), scrolls it into view and
 focuses the editor, as a click or a drag there would (the edit page tour's clipboard demo).
+data-op="flash": highlights data-from..data-to for a few seconds (class wbe-cm-flash) and shows it as "reveal" does
+(WT+ points out a category that is already there, 2026-12-11). The cursor stays put.
 data-op="reveal": scrolls the editor so the cursor (or the text at offset data-from, when given) can be seen,
 and sets data-y to where that is in the window, for the page to scroll to (after Genie puts text into the
 biography, 2026-10-24). The cursor stays put.
@@ -36,6 +38,13 @@ Each way data-done is "true" when there was an editor.
     editor.setSelection(from, to);
     editor.scrollIntoView({ from, to }, 80);
     editor.focus();
+  } else if (script.getAttribute("data-op") === "flash") {
+    const from = editor.posFromIndex(Number(script.getAttribute("data-from")) || 0);
+    const to = editor.posFromIndex(Number(script.getAttribute("data-to")) || 0);
+    const mark = editor.markText(from, to, { className: "wbe-cm-flash" });
+    setTimeout(() => mark.clear(), 3500);
+    editor.scrollIntoView({ from, to }, 80);
+    script.setAttribute("data-y", String(editor.charCoords(from, "window").top));
   } else if (script.getAttribute("data-op") === "reveal") {
     const from = script.getAttribute("data-from");
     const at = from === null ? editor.getCursor() : editor.posFromIndex(Number(from) || 0);

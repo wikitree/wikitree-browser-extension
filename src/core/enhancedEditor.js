@@ -97,6 +97,13 @@ function scrollWindowToShow(y) {
   window.scrollBy({ top: y - (top + (window.innerHeight - top) * 0.4), behavior: "smooth" });
 }
 
+/** Highlights from..to in the enhanced editor for a few seconds and scrolls to it. Resolves to whether it could. */
+export async function flashInEnhancedEditor(from, to) {
+  const shown = await runEditorTextScript({ op: "flash", from, to });
+  if (shown) scrollWindowToShow(shown.y);
+  return Boolean(shown);
+}
+
 /**
  * Scrolls the biography (the box or the enhanced editor) and then the page to show its cursor, or the text
  * at offset when given: after text is put in from elsewhere (Genie's "Insert at cursor" and "Add Category"),
@@ -110,11 +117,37 @@ export async function revealInBiography(offset = null) {
     if (shown) scrollWindowToShow(shown.y);
     return Boolean(shown);
   }
-  // (where the cursor's line is, near enough: long lines wrap)
-  const lines = box.value.split("\n").length;
-  const line = box.value.slice(0, offset ?? box.selectionEnd).split("\n").length;
-  const y = (line / lines) * box.scrollHeight;
+  const y = textTopInBox(box, offset ?? box.selectionEnd);
   if (box.scrollHeight > box.clientHeight) box.scrollTop = Math.max(0, y - box.clientHeight / 2);
   scrollWindowToShow(box.getBoundingClientRect().top + y - box.scrollTop);
   return true;
+}
+
+// How far down a textarea's text (from its top, unscrolled) the line holding offset is: measured with a
+// hidden copy of the box holding the text before it, as lines wrap (counting lines put it far out on a
+// biography of short category lines and long paragraphs, 2026-12-11).
+function textTopInBox(box, offset) {
+  const style = getComputedStyle(box);
+  const copy = document.createElement("textarea");
+  for (const name of ["fontFamily", "fontSize", "fontWeight", "fontStyle", "letterSpacing", "lineHeight", "tabSize", "textTransform", "wordSpacing", "whiteSpace", "overflowWrap", "wordBreak", "paddingLeft", "paddingRight", "paddingTop"]) {
+    copy.style[name] = style[name];
+  }
+  Object.assign(copy.style, {
+    position: "absolute",
+    visibility: "hidden",
+    top: "0",
+    left: "-10000px",
+    boxSizing: "border-box",
+    width: `${box.clientWidth}px`,
+    height: "0",
+    paddingBottom: "0",
+    border: "0",
+    overflow: "hidden",
+  });
+  copy.value = box.value.slice(0, offset);
+  document.body.appendChild(copy);
+  const height = copy.scrollHeight;
+  copy.remove();
+  const lineHeight = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2 || 16;
+  return Math.max(0, height - lineHeight);
 }

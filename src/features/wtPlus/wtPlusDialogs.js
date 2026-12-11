@@ -1,6 +1,8 @@
 import { wtAPICatCIBSearch } from "../../core/API/wtPlusAPI";
-import { tb, wtUpdateEdit } from "./wtPlus";
-import { mainDomain } from "../../core/pageType";
+import { tb, wtUpdateEdit, wtPlusNotice, wtSelectInEdit } from "./wtPlus";
+import { mainDomain, isProfileEdit } from "../../core/pageType";
+import { revealInBiography } from "../../core/enhancedEditor";
+import { categoryRank, placeCategory, findCategoryInText } from "./templatePlacement";
 
 /**************************/
 /* Select category to add */
@@ -98,14 +100,33 @@ export async function selectCIB(data, hideTopLevel) {
       tb.elDlgCIB.close();
       //Add template
 
-      tb.inserttext = "[[Category:" + tb.elDlgCIB.querySelectorAll("td.tdSelected")[0].innerText + "]]\n";
-      tb.textResult = tb.inserttext + tb.textAll;
-      tb.selStart = tb.textBefore.length;
-      tb.selEnd = tb.selStart + tb.inserttext.length;
+      const category = tb.elDlgCIB.querySelectorAll("td.tdSelected")[0].innerText;
+      const kind = tb.elDlgCIB.querySelector("#cb1").value;
+      // Already there: show that one rather than adding it again (2026-12-11).
+      const existing = findCategoryInText(tb.textAll, category);
+      if (existing) {
+        tb.addToSummary = "";
+        tb.elDlgCIB.innerHTML = "";
+        wtSelectInEdit(existing.start, existing.end);
+        wtPlusNotice("Category:" + category + " is already on this profile.");
+        return false;
+      }
+      // On a profile, a category for the birth place goes before one for the death place, and a
+      // cemetery's after both (2026-12-11); anything else goes at the top, as before.
+      const places = isProfileEdit ? { birth: tb.birthLocation, death: tb.deathLocation } : {};
+      const placed = placeCategory(
+        tb.textAll,
+        "[[Category:" + category + "]]",
+        isProfileEdit ? categoryRank(category, places, kind) : null,
+        places
+      );
+      tb.textResult = placed.text;
+      tb.selStart = placed.start;
+      tb.selEnd = placed.end;
       tb.birthLocationResult = "";
       tb.deathLocationResult = "";
-      tb.addToSummary = "Added " + tb.elDlgCIB.querySelector("#cb1").value + " Category. ";
-      wtUpdateEdit();
+      tb.addToSummary = "Added " + kind + " Category. ";
+      wtUpdateEdit().then(() => revealInBiography(placed.start));
     } else {
       tb.elDlgCIB.close();
       tb.addToSummary = "";
