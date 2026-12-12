@@ -44,12 +44,13 @@ function init() {
 
     // 4) Show shaking tree before updates
     showShakingTree();
+    let carryOn = true;
 
     // 5) Update the parent(s) with "mNoChildren"
     //    Because if there's no more siblings for Person X,
     //    that means Person X's parents have no more children.
     if (parents.length > 0) {
-      await updateProfilesSequentially(
+      carryOn = await updateProfilesSequentially(
         parents,
         isChecked,
         "mNoChildren", // the parent's box
@@ -60,7 +61,7 @@ function init() {
     }
 
     // 6) Update the actual siblings with "mNoSiblings"
-    if (realSiblings.length > 0) {
+    if (carryOn && realSiblings.length > 0) {
       await updateProfilesSequentially(
         realSiblings,
         isChecked,
@@ -157,16 +158,16 @@ function hideShakingTree() {
 
 /* -----------------------------------------------------------------------
    UPDATE PROFILES SEQUENTIALLY
-   - We add a "completionMessage" param to customize the final note
+   WikiTree ends the login session when one account saves profiles too
+   quickly (about ten saves in fifteen seconds was enough in testing), so
+   saves are spaced out, each one is checked, and the run stops at the
+   first save that doesn't go through.
+   Returns false if the run was stopped, so callers can skip later batches.
 ---------------------------------------------------------------------- */
-async function updateProfilesSequentially(
-  profiles,
-  isChecked,
-  checkboxName,
-  noMore,
-  relationship,
-  completionMessage // <== new optional param
-) {
+const SAVE_GAP_MS = 8000; // from the start of one save to the start of the next
+let lastSaveStartedAt = 0;
+
+async function updateProfilesSequentially(profiles, isChecked, checkboxName, noMore, relationship, completionMessage) {
   console.log(`Starting sequential update for ${profiles.length} ${noMore}...`);
   // Append the Checked 'No more ${noMore}' or Unchecked 'No more ${noMore}' to the summary field.
   // Don't overwrite any existing summary text, just append to it.
@@ -176,178 +177,188 @@ async function updateProfilesSequentially(
   const updatedSummary = existingSummary ? `${existingSummary} ${newSummaryText}` : newSummaryText;
   summaryField.val(updatedSummary);
 
-  for (const profile of profiles) {
-    console.log(`Updating profile: ${profile.Id} (${relationship})`);
+  for (let i = 0; i < profiles.length; i++) {
+    const profile = profiles[i];
+    const label = `${relationLabel(profile, relationship, checkboxName)} ${displayName(profile)}`;
     try {
-      await updateProfilePageWithIframe(profile, isChecked, checkboxName, noMore, relationship);
-      console.log(`Finished updating profile: ${profile.Id}`);
+      const outcome = await saveFamilyStatus(profile, isChecked, checkboxName, noMore, () =>
+        setProgress(`Updating ${label}…`)
+      );
+      setProgress("");
+      addNotificationLine(outcome === "unchanged" ? `${label} was already set.` : `${label} updated.`);
     } catch (error) {
       console.error(`Failed to update ${profile.Id}:`, error);
+      setProgress("");
+      const notDone = profiles.slice(i).map((p) => displayName(p));
+      showStoppedMessage(error, notDone);
+      return false;
     }
   }
 
   console.log(`Sequential update for ${noMore} finished.`);
-  // Show a custom "process complete" message or fallback to a default
-  const finalText = completionMessage || "Process complete.";
+  addNotificationLine(completionMessage || "Process complete.");
+  setTimeout(() => {
+    if (!$("#statusSyncNotification").hasClass("stopped")) {
+      $("#statusSyncNotification").remove();
+    }
+  }, 3000);
+  return true;
+}
+
+function displayName(profile) {
+  return profile.FirstName || profile.RealName || profile.Name;
+}
+
+function relationLabel(profile, relationship, checkboxName) {
+  if (relationship === "Parent") {
+    if (profile.Id === currentPerson?.Father) return "Father";
+    if (profile.Id === currentPerson?.Mother) return "Mother";
+    return "Parent";
+  }
+  if (relationship) return relationship;
+  return checkboxName === "mNoSiblings" ? "Sibling" : checkboxName === "mNoChildren" ? "Parent/Child" : "Profile";
+}
+
+function notificationBox() {
   if ($("#statusSyncNotification").length === 0) {
     $("body").append($("<div></div>").attr("id", "statusSyncNotification"));
   }
-  $("#statusSyncNotification").append(`<p>${finalText}</p>`);
-  setTimeout(() => {
-    $("#statusSyncNotification").remove();
-  }, 3000);
+  return $("#statusSyncNotification");
 }
 
+function addNotificationLine(text) {
+  notificationBox().append($("<p></p>").text(text));
+}
+
+function setProgress(text) {
+  const $box = notificationBox();
+  let $progress = $box.find(".statusSyncProgress");
+  if (!text) {
+    $progress.remove();
+    return;
+  }
+  if ($progress.length === 0) {
+    $progress = $("<p class='statusSyncProgress'></p>").appendTo($box);
+  }
+  $progress.text(text);
+}
+
+function showStoppedMessage(error, notDone) {
+  hideShakingTree();
+  const $box = notificationBox().addClass("stopped");
+  const $message = $("<div class='statusSyncStopped'></div>");
+  if (error.loggedOut) {
+    $message.append(
+      $("<p><strong></strong></p>")
+        .find("strong")
+        .text("WikiTree has logged you out, so the rest were not updated.")
+        .end(),
+      $("<p></p>").text(
+        "Your changes on this page are not saved yet. Log in again in another tab, then save this page."
+      )
+    );
+  } else {
+    $message.append($("<p><strong>Stopped.</strong></p>"), $("<p></p>").text(error.message));
+  }
+  if (notDone.length) {
+    $message.append($("<p></p>").text(`Not updated: ${notDone.join(", ")}.`));
+  }
+  const $close = $("<button type='button' class='statusSyncClose'>Close</button>").on("click", () => $box.remove());
+  $box.append($message, $close);
+}
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 /* -----------------------------------------------------------------------
-   UPDATE A PROFILE PAGE VIA IFRAME
-   - If relationship === "Parent", refine to "Father" or "Mother"
+   SAVE ONE PROFILE'S "NO MORE ..." BOX
+   Reads the profile's edit form, changes the one box and posts the form back.
+   Returns "saved" or "unchanged"; throws if the save didn't go through
+   (error.loggedOut is set when WikiTree has ended the session).
 ---------------------------------------------------------------------- */
-async function updateProfilePageWithIframe(profile, isChecked, checkboxName, noMore, relationship) {
-  return new Promise((resolve, reject) => {
-    const iframeId = `iframe-${profile.Id}`;
-    console.log(`Creating iframe for ${profile.Id}...`);
-    const existingIframe = document.getElementById(iframeId);
+async function saveFamilyStatus(profile, isChecked, checkboxName, noMore, onSaveStart) {
+  const editUrl = `https://${mainDomain}/index.php?title=Special:EditPerson&u=${profile.Id}`;
+  const name = displayName(profile);
 
-    if (existingIframe) {
-      document.body.removeChild(existingIframe);
-    }
+  const editResponse = await fetch(editUrl, { credentials: "include" });
+  const editDoc = new DOMParser().parseFromString(await editResponse.text(), "text/html");
+  if (isLoginPage(editDoc)) {
+    throw loggedOutError();
+  }
+  const form = editDoc.querySelector("#editform");
+  const checkbox = form?.querySelector(`input[name='${checkboxName}']`);
+  if (!form || !checkbox || !form.querySelector("[name='wpEditToken']")) {
+    throw new Error(`Couldn't open ${name}'s edit page (it may have a draft or be locked).`);
+  }
+  if (checkbox.checked === isChecked) {
+    return "unchanged";
+  }
 
-    const iframe = document.createElement("iframe");
-    iframe.id = iframeId;
-    iframe.style.display = "block";
-    iframe.style.width = "1px";
-    iframe.style.height = "1px";
-    iframe.src = `https://${mainDomain}/index.php?title=Special:EditPerson&u=${profile.Id}`;
+  // Space the saves out (see SAVE_GAP_MS).
+  const gap = lastSaveStartedAt + SAVE_GAP_MS - Date.now();
+  if (gap > 0) {
+    await wait(gap);
+  }
+  lastSaveStartedAt = Date.now();
+  onSaveStart?.();
 
-    let retries = 10;
-    let isSaving = false;
-    let retryTimeout = null;
+  // The form's defaults are the saved profile, so posting it back changes only this box.
+  const formData = new FormData(form);
+  if (isChecked) {
+    formData.set(checkboxName, "1");
+  } else {
+    formData.delete(checkboxName);
+  }
+  formData.set("wpSummary", isChecked ? `Checked 'No more ${noMore}'` : `Unchecked 'No more ${noMore}'`);
+  formData.set("wpSave", "Save Changes");
 
-    const cleanUp = () => {
-      console.log(`Cleaning up iframe for ${profile.Id}`);
-      if (retryTimeout) {
-        clearTimeout(retryTimeout);
-        retryTimeout = null;
-      }
-      if (document.body.contains(iframe)) {
-        document.body.removeChild(iframe);
-      }
-    };
-
-    const cleanUpAndReject = (error) => {
-      cleanUp();
-      reject(error);
-    };
-
-    const processIframe = () => {
-      const iframeWindow = iframe.contentWindow;
-      const iframeDoc = iframeWindow?.document;
-      if (!iframeDoc || !iframeWindow) {
-        console.log(`Iframe for ${profile.Id} not fully accessible yet.`);
-        return;
-      }
-
-      // If we are already saving, we should have handled completion in the fetch callback
-      if (isSaving) {
-        return;
-      }
-
-      const checkbox = iframeDoc.querySelector(`input[name='${checkboxName}']`);
-      const summaryField = iframeDoc.querySelector("#wpSummary");
-      const saveButton = iframeDoc.querySelector("#wpSave");
-      const form = iframeDoc.querySelector("#editform");
-
-      if (form && checkbox && summaryField && saveButton) {
-        console.log(`${profile.Id}: Elements found. Saving via fetch (POST) to bypass beforeunload...`);
-
-        // 1. Mark as saving
-        isSaving = true;
-
-        // 2. Prepare FormData
-        // Note: setting elements in DOM just before new FormData(form) ensures they are included correctly.
-        checkbox.checked = isChecked;
-        summaryField.value = isChecked ? `Checked 'No more ${noMore}'` : `Unchecked 'No more ${noMore}'`;
-
-        const formData = new FormData(form);
-        // Ensure the status checkbox is correctly represented (it might not be if it was just changed via JS)
-        if (isChecked) {
-          formData.set(checkboxName, "1");
-        } else {
-          formData.delete(checkboxName);
-        }
-        formData.set("wpSummary", summaryField.value);
-        formData.set("wpSave", "Save Changes");
-
-        // 3. Perform the save via fetch
-        // Use getAttribute('action') because there might be an <input name="action"> causing form.action to return the element.
-        const formAction = form.getAttribute("action") || "/index.php";
-        const saveUrl = new URL(formAction, iframeWindow.location.href).href;
-
-        fetch(saveUrl, {
-          method: "POST",
-          body: new URLSearchParams(formData),
-          headers: {
-            "Content-Type": "application/x-www-form-urlencoded",
-          },
-        })
-          .then(async (response) => {
-            console.log(`${profile.Id}: Save via fetch finished. Status: ${response.status}`);
-
-            if (!response.ok) {
-              throw new Error(`Failed to save ${profile.Id}: ${response.status} ${response.statusText}`);
-            }
-
-            // Success notification
-            if ($("#statusSyncNotification").length === 0) {
-              $("body").append($("<div></div>").attr("id", "statusSyncNotification"));
-            }
-
-            let relation;
-            if (relationship) {
-              if (relationship === "Parent") {
-                if (profile.Id === currentPerson?.Father) {
-                  relation = "Father";
-                } else if (profile.Id === currentPerson?.Mother) {
-                  relation = "Mother";
-                } else {
-                  relation = "Parent";
-                }
-              } else {
-                relation = relationship;
-              }
-            } else {
-              relation =
-                checkboxName === "mNoSiblings"
-                  ? "Sibling"
-                  : checkboxName === "mNoChildren"
-                  ? "Parent/Child"
-                  : "Profile";
-            }
-
-            const displayName = profile.FirstName || profile.RealName || profile.Name;
-            $("#statusSyncNotification").append(`<p>${relation} ${displayName} updated.</p>`);
-
-            cleanUp();
-            resolve();
-          })
-          .catch((err) => {
-            console.error(`${profile.Id}: Save via fetch failed:`, err);
-            cleanUpAndReject(err);
-          });
-      } else if (retries > 0) {
-        retries -= 1;
-        console.log(`Retrying for ${profile.Id}, attempts left: ${retries}`);
-        retryTimeout = setTimeout(processIframe, 2000);
-      } else {
-        cleanUpAndReject(new Error(`Failed to find required elements for ${profile.Id}`));
-      }
-    };
-
-    iframe.onload = processIframe;
-    iframe.onerror = () => cleanUpAndReject(new Error(`Failed to load iframe for ${profile.Id}`));
-
-    document.body.appendChild(iframe);
+  // Use getAttribute('action') because an <input name="action"> shadows form.action.
+  const saveUrl = new URL(form.getAttribute("action") || "/index.php", editUrl).href;
+  const saveResponse = await fetch(saveUrl, {
+    method: "POST",
+    body: new URLSearchParams(formData),
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    credentials: "include",
   });
+  const resultDoc = new DOMParser().parseFromString(await saveResponse.text(), "text/html");
+
+  // A save that worked lands on the person's profile, which links to their own edit page.
+  // A refused one lands on the login page or the member's own profile instead.
+  if (isLoginPage(resultDoc)) {
+    throw loggedOutError();
+  }
+  const landedOnProfile = [...resultDoc.querySelectorAll("a[href*='EditPerson']")].some(
+    (a) => new URL(a.getAttribute("href"), editUrl).searchParams.get("u") === String(profile.Id)
+  );
+  if (!saveResponse.ok || resultDoc.querySelector("#editform") || !landedOnProfile) {
+    // When WikiTree ends the session it sends the member to their own profile first,
+    // so check the session before reporting an ordinary failure.
+    if (await isLoggedOut()) {
+      throw loggedOutError();
+    }
+    throw new Error(`WikiTree didn't save ${name}'s profile.`);
+  }
+  return "saved";
+}
+
+function isLoginPage(doc) {
+  return !!doc.querySelector("input[name='wpPassword']");
+}
+
+async function isLoggedOut() {
+  try {
+    const response = await fetch(`https://${mainDomain}/index.php?title=Special:EditPerson`, {
+      credentials: "include",
+    });
+    return isLoginPage(new DOMParser().parseFromString(await response.text(), "text/html"));
+  } catch {
+    return false;
+  }
+}
+
+function loggedOutError() {
+  const error = new Error("WikiTree has logged you out.");
+  error.loggedOut = true;
+  return error;
 }
 
 /* -----------------------------------------------------------------------
@@ -423,7 +434,7 @@ async function handleNoChildrenCheck(userId) {
     // 1) Update spouses
     if (spousesToUpdate.length > 0) {
       console.log(`Updating ${spousesToUpdate.length} spouses...`);
-      await updateProfilesSequentially(
+      const carryOn = await updateProfilesSequentially(
         spousesToUpdate,
         true,
         "mNoChildren",
@@ -432,6 +443,7 @@ async function handleNoChildrenCheck(userId) {
         "Finished updating the spouses (no more children)."
       );
       console.log("Spouse updates complete.");
+      if (!carryOn) return;
     }
 
     // 2) Update children with "No more siblings"

@@ -399,9 +399,9 @@ function getDegreesFromPage() {
   const results = [];
   const idToNameMap = {};
 
-  const themeLinks = $(
-    ".sixteen p a:contains('degrees from'), .sixteen div.box.rounded.row a:contains('degrees from')"
-  );
+  const themeLinks = featuredConnectionsParagraph?.length
+    ? featuredConnectionsParagraph.find("a:contains('degrees from')")
+    : $(".sixteen p a:contains('degrees from'), .sixteen div.box.rounded.row a:contains('degrees from')");
 
   themeLinks.each(function () {
     // Extract IDs directly from the query parameters in the connection URL
@@ -872,10 +872,10 @@ function themePeopleTable() {
     //$("section.connections a:contains('degrees from')").closest("div.box.rounded.row").toggle();
   } else {
     const linksArray = [];
-    let themeLinks = $("section.connections p a:contains('degrees from')");
-    if (!themeLinks.length) {
-      themeLinks = $("div.container p a:contains('degrees from')");
-    }
+    // Only the featured connections paragraph: a page-wide search also caught
+    // biography links such as "six degrees from Audrey", hid their paragraph,
+    // and put a copy of the table (and the All Degrees button) there.
+    const themeLinks = featuredConnectionsParagraph.find("a:contains('degrees from')");
     themeLinks.each(function () {
       let aThemePerson = {};
       aThemePerson.connectionURL = $(this).attr("href");

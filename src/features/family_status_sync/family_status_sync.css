@@ -27,3 +27,16 @@
 #statusSyncNotification p {
   margin: 0.2em;
 }
+
+#statusSyncNotification.stopped {
+  max-width: 28em;
+  border-color: #c0392b;
+}
+
+#statusSyncNotification .statusSyncStopped {
+  margin-top: 0.5em;
+}
+
+#statusSyncNotification .statusSyncClose {
+  margin-top: 0.5em;
+}
