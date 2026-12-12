@@ -1,11 +1,188 @@
-tr.trSelect:hover,
-td.tdSelect:hover {
-  background: #ffe270;
+/* The Select template and Select category lists (pickList.js): one highlighted row, moved by the mouse or
+   the arrow keys, black on WT+'s yellow with a darker edge (it was black on grey, 2026-12-12). */
+tr.trSelect {
+  cursor: pointer;
+}
+tr.trSelect.wtPickActive > td {
+  background: #ffe270 !important;
+  color: #000 !important;
+}
+tr.trSelect.wtPickActive > td:first-child {
+  box-shadow: inset 4px 0 0 #b08900;
+}
+td.wtPickNone {
+  font-style: italic;
+  cursor: default;
 }
 
-tr.trSelected,
-td.tdSelected {
-  background: #cccccc !important;
+/* The WT+ dialogs' frame (2026-12-12): the browser's square black border became a soft one with a shadow,
+   and WikiTree's 40px margin above h3 made a gap at the top. Spacing: 20px round the edge, 12px between
+   parts, 8px within them. */
+#wtPlusDlg,
+#wtPlusDlgCIB {
+  border: 1px solid rgba(0, 0, 0, 0.2);
+  border-radius: 8px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3);
+  padding: 18px 20px 20px;
+}
+#wtPlusDlg:focus,
+#wtPlusDlgCIB:focus {
+  outline: none;
+}
+#wtPlusDlg::backdrop,
+#wtPlusDlgCIB::backdrop {
+  background: rgba(0, 0, 0, 0.3);
+}
+#wtPlusDlg h3,
+#wtPlusDlgCIB h3 {
+  margin: 0 0 12px;
+  padding: 0;
+  font-size: 20px;
+  line-height: 1.2;
+}
+
+/* The Select template and Select category dialogs. (The padding is the picker's own, so a click anywhere in
+   the dialog is a click in the picker, and leaves the cursor in the filter box: pickList.js.) */
+#wtPlusDlg:has(> .wtPick),
+#wtPlusDlgCIB:has(> .wtPick) {
+  padding: 0;
+}
+.wtPick {
+  padding: 18px 20px 20px;
+}
+/* The kinds of template: filter chips, a tick when chosen. (The box itself is out of sight but still
+   there, so Tab and Space work as before.) */
+.wtPickKinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 12px;
+}
+.wtPickKind {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+  padding: 4px 12px;
+  border: 1px solid rgba(128, 128, 128, 0.45);
+  border-radius: 999px;
+  font-size: 14px;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+.wtPickKind:hover {
+  border-color: #b08900;
+}
+.wtPick .wtPickKind input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+/* (the tick takes the place of side padding, 5 + 10 + 4 + 5 = 12 + 12, so a chip is as wide ticked as not and
+   the row never re-wraps when one is clicked) */
+.wtPickKind:has(input:checked) {
+  padding: 4px 5px;
+  background: #ffe270;
+  border-color: #b08900;
+  color: #000;
+}
+.wtPickKind:has(input:checked)::before {
+  content: "✓";
+  display: inline-block;
+  width: 10px;
+  margin-right: 4px;
+  font-weight: bold;
+  text-align: center;
+}
+.wtPickKind:has(input:focus-visible) {
+  outline: 2px solid #b08900;
+  outline-offset: 2px;
+}
+.wtPickFilter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+.wtPick .wtPickFilter input[type="text"] {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  margin: 0;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 15px;
+}
+.wtPickStatus {
+  font-size: 13px;
+  opacity: 0.75;
+  white-space: nowrap;
+}
+.wtPickScroll {
+  width: 560px;
+  max-width: 100%;
+  /* (the whole dialog fits the window, so Close never drops out of sight) */
+  height: min(400px, calc(100vh - 280px));
+  min-height: 140px;
+  overflow-y: auto;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  border-radius: 6px;
+}
+.wtPickScroll table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+  line-height: 1.3;
+}
+.wtPickScroll td {
+  padding: 5px 8px;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.15);
+  vertical-align: middle;
+}
+.wtPickScroll tr:last-child td {
+  border-bottom: none;
+}
+.wtPickScroll td:first-child {
+  box-sizing: content-box; /* (WikiTree's cells count their padding in the width) */
+  width: 12px;
+  padding: 5px 2px 5px 10px;
+}
+.wtPickScroll td:first-child img {
+  display: block;
+  width: 12px;
+  height: 12px;
+  opacity: 0.55;
+}
+.wtPickScroll td:first-child a:hover img {
+  opacity: 1;
+}
+.wtPickScroll td:nth-child(3) {
+  white-space: nowrap; /* (a group is short, at most "Research Note Box", which used to wrap; a subgroup can be long) */
+}
+.wtPickScroll tr.trSelect:not(.wtPickActive) td:nth-child(n + 3) {
+  opacity: 0.7;
+}
+.wtPickButtons {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 12px;
+}
+.wtPickHint {
+  margin-right: auto;
+  font-size: 13px;
+  opacity: 0.7;
+}
+.wtPick .wtPickButtons button,
+.wtPick .wtPickButtons .button {
+  margin: 0;
+  padding: 6px 18px;
 }
 
 ::placeholder {
@@ -56,25 +233,6 @@ dialog textarea {
   text-decoration-line: line-through;
 }
 
-.wtPlusLegend {
-  display: none;
-  background: white;
-  color: black;
-  text-align: left;
-  font-size: 14px;
-  text-transform: none;
-  position: absolute;
-  bottom: 65px;
-  left: 25px;
-  padding: 10px;
-  border: 1px solid black;
-  line-height: 35px;
-}
-
-#wtPlusLegendBtn:hover .wtPlusLegend {
-  display: block;
-}
-
 /* Something already on the profile, pointed out instead of added again (2026-12-11) */
 /* (WikiTree colours links and templates with !important rules as specific as
    "html body.darkMode div.CodeMirror span.cm-mw-link-pagename", and the mark's class goes on those same
@@ -94,3 +252,239 @@ html body div.CodeMirror span.wbe-cm-flash {
   border-left: 4px solid #e0a800;
   color: #000;
 }
+
+/* The Edit Template form's field buttons (2026-12-12): words, not R, A and O. Restore keeps its place but
+   only shows once the box has been changed, so the row doesn't shift. */
+#wtPlusDlg .wtPlusFieldBtn {
+  margin: 0 0 0 4px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  font-size: 13px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+#wtPlusDlg .wtPlusRestore {
+  visibility: hidden;
+}
+#wtPlusDlg tr.wtPlusChanged .wtPlusRestore {
+  visibility: visible;
+}
+#wtPlusDlgParams td:has(> input.dlgPaste) {
+  width: 100%;
+}
+#wtPlusDlgParams input.dlgPaste {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+
+/* "Find a picture" in the Edit Template form (stickerPicker.js pictureSearch), like the template list */
+.wtPicSearch {
+  margin: 0 0 12px;
+}
+.wtPicSearch .wtPickFilter span:first-child {
+  white-space: nowrap;
+}
+#wtPlusDlg .wtPicSearch input.wtPicSearchBox {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  margin: 0;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 15px;
+}
+.wtPicScroll {
+  height: min(232px, calc(100vh - 420px));
+  min-height: 120px;
+  overflow-y: auto;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  border-radius: 6px;
+}
+ul.wtPicList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+li.wtPicRow,
+li.wtPicNone {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 4px 10px;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.15);
+  font-size: 15px;
+  line-height: 1.25;
+}
+li.wtPicRow {
+  cursor: pointer;
+}
+li.wtPicNone {
+  font-style: italic;
+}
+li.wtPicRow.wtPickActive {
+  background: #ffe270;
+  color: #000;
+  box-shadow: inset 4px 0 0 #b08900;
+}
+.wtPicThumb {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+}
+.wtPicThumb img {
+  max-width: 44px;
+  max-height: 44px;
+}
+.wtPicThumb span {
+  font-size: 11px;
+  opacity: 0.6;
+  text-align: center;
+}
+.wtPicWords {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.wtPicWording {
+  font-size: 13px;
+  opacity: 0.75;
+}
+li.wtPicRow.wtPickActive .wtPicWording {
+  opacity: 1;
+}
+li.wtPicChosen .wtPicName::before {
+  content: "✓";
+  margin-right: 5px;
+  font-weight: bold;
+}
+p.wtPicNote {
+  margin: 6px 0 0;
+  font-size: 13px;
+}
+p.wtPicNote:empty {
+  display: none;
+}
+
+/* The Edit Template form's key to its colours: one line above the buttons (it was a Legend that popped up
+   and was cut off at the top of the dialog; 2026-12-12) */
+.wtPlusKey {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  margin: 10px 0 2px;
+  font-size: 13px;
+  opacity: 0.85;
+}
+.wtPlusKey span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.wtPlusKey i {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border: 1px solid rgba(0, 0, 0, 0.25);
+  border-radius: 3px;
+}
+
+/* The "?" by a box, its hint shown on hover: WikiTree's own SVG icon--help (it was the blurry help.gif;
+   2026-12-12). WikiTree's rules size it 20px with !important (where the circle is only ~12px) and nudge it
+   down 4px (position: relative; top: 4px), so these override both, to centre it on its label and box. */
+#wtPlusDlg .icon--help.wtPlusHint {
+  top: 0 !important;
+  flex: none;
+  cursor: help;
+}
+#wtPlusDlg #wtPlusDlgParams .icon--help.wtPlusHint {
+  display: block;
+  width: 26px !important;
+  height: 26px !important;
+  margin: 0 4px 0 0;
+  background-size: 26px 26px !important;
+}
+#wtPlusDlgParams td {
+  vertical-align: middle;
+}
+/* The coloured rows: room inside, left and right, rounded corners, and a little gap between them so the
+   corners show (2026-12-12) */
+#wtPlusDlgParams > table {
+  border-collapse: separate;
+  border-spacing: 0 4px;
+}
+#wtPlusDlgParams td:first-child {
+  padding-left: 10px;
+  border-radius: 6px 0 0 6px;
+}
+#wtPlusDlgParams td:last-child {
+  padding-right: 8px;
+  border-radius: 0 6px 6px 0;
+}
+#wtPlusDlg .wtPlusKey .icon--help.wtPlusHint {
+  width: 15px !important;
+  height: 15px !important;
+  background-size: 15px 15px !important;
+  cursor: default;
+}
+
+/* A WT+ dialog's top line: heading, Help, and a × that closes it (wtPlus.js dialogTop; 2026-12-12) */
+.wtPlusDlgTop {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0 0 12px;
+}
+#wtPlusDlg .wtPlusDlgTop h3,
+#wtPlusDlgCIB .wtPlusDlgTop h3 {
+  flex: 1;
+  margin: 0;
+}
+.wtPlusDlgHelp {
+  font-size: 14px;
+}
+#wtPlusDlg button.wtPlusDlgClose,
+#wtPlusDlgCIB button.wtPlusDlgClose {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin: 0 -8px 0 0;
+  padding: 0 0 2px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  font-size: 26px;
+  font-weight: 300;
+  line-height: 1;
+  opacity: 0.6;
+  cursor: pointer;
+}
+#wtPlusDlg button.wtPlusDlgClose:hover,
+#wtPlusDlgCIB button.wtPlusDlgClose:hover {
+  background: rgba(127, 127, 127, 0.18);
+  opacity: 1;
+}
+/* What's left at the bottom: the dialog's one action, on the right */
+.wtPlusDlgActions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+#wtPlusDlg .wtPlusDlgActions button {
+  margin: 0;
+}
+/* Rounded buttons, like the dialog */
+#wtPlusDlg button,
+#wtPlusDlg .button,
+#wtPlusDlgCIB button {
+  border-radius: 6px;
+}
+

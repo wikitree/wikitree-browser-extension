@@ -6,6 +6,8 @@ import { mainDomain, isWikiEdit, isProfileEdit } from "../../core/pageType";
 import { shouldInitializeFeature, getFeatureOptions } from "../../core/options/options_storage";
 import { dataTables, dataTableTemplateFindByName, dataTablesLoad } from "../../core/API/wtPlusData";
 import { selectCIB } from "./wtPlusDialogs";
+import { pickList } from "./pickList";
+import { hasPictures, pictureFill, PICTURE_PARAMS } from "./stickerSearch";
 import { readEnhancedEditor, writeEnhancedEditor, revealInBiography, flashInEnhancedEditor } from "../../core/enhancedEditor";
 import {
   templateSlot,
@@ -404,7 +406,7 @@ const escapeHtml = (s) =>
 // A note under the heading of the Edit Template dialog.
 function editTemplateNote(message) {
   tb.elDlg
-    .querySelector("h3")
+    .querySelector(".wtPlusDlgTop")
     ?.insertAdjacentHTML("afterend", '<p class="wtPlusAlreadyThere">' + escapeHtml(message) + "</p>");
 }
 
@@ -440,12 +442,11 @@ function editTemplate(summaryPrefix, picked) {
   if (tb.template) {
     var group, groupExpanded;
     tb.elDlg.innerHTML =
-      '<h3 style="margin: 0 0 0 10px;">Editing ' +
-      '<a href="/wiki/Template:' +
-      tb.template.name +
-      '" target="_blank">Template:' +
-      tb.template.name +
-      "</a></h3>" +
+      dialogTop(
+        'Editing <a href="/wiki/Template:' + tb.template.name + '" target="_blank">Template:' + tb.template.name + "</a>",
+        "Edit_Template",
+        "onDlgEditTemplateBtn"
+      ) +
       '<table style="margin-bottom: 10px;"><tr><td style="white-space: nowrap;padding-right: 10px;">' +
       (tb.template.type ? "Type: <b>" + tb.template.type + "</b><br>" : "") +
       (tb.template.group ? "Group: <b>" + tb.template.group + "</b><br>" : "") +
@@ -497,16 +498,19 @@ function editTemplate(summaryPrefix, picked) {
             '">';
           // Name
           x += "<td><label>" + item.name + ":</label></td>";
-          // Help
+          // Help: WikiTree's own (SVG) icon--help, not the blurry help.gif (2026-12-12). Its hint is the
+          // browser's own: WikiTree's Bootstrap tooltips only attach to icons there when the page loaded.
+          const hint = item.help
+            ? "Usage: " + item.usage + "\n" + item.help + (item.example ? "\nExample: " + item.example : "")
+            : "";
           x +=
             "<td>" +
-            (item.help
-              ? '<img src="/images/icons/help.gif" border="0" width="22" height="22" alt="Help" title="Usage: ' +
-                item.usage +
-                "\n" +
-                item.help +
-                (item.example ? "\nExample: " + item.example : "") +
-                '" />'
+            (hint
+              ? '<span class="icon--help wtPlusHint" role="img" aria-label="' +
+                escapeHtml(hint) +
+                '" title="' +
+                escapeHtml(hint) +
+                '"></span>'
               : "") +
             "</td>";
           // Input
@@ -534,18 +538,19 @@ function editTemplate(summaryPrefix, picked) {
           //Buttons
           x +=
             "<td>" +
+            // (words, not R, A and O; Restore only shows once the box has been changed; 2026-12-12)
             (item.type != "typeReadOnly" && item.type != "typeTOC"
-              ? '<button title="Restore value" class="dlgClick" data-op="onDlgEditTemplateRestore" data-id="' +
+              ? '<button title="Put back what this box had when the form opened" class="dlgClick wtPlusFieldBtn wtPlusRestore" data-op="onDlgEditTemplateRestore" data-id="' +
                 i +
-                '" tabindex="-1">R</button>'
+                '" tabindex="-1">Restore</button>'
               : "") +
             "</td>";
           x +=
             "<td>" +
             (item.initial
-              ? '<button title="Auto value" class="dlgClick" data-op="onDlgEditTemplateInitial" data-id="' +
+              ? '<button title="Fill this in from the profile" class="dlgClick wtPlusFieldBtn" data-op="onDlgEditTemplateInitial" data-id="' +
                 i +
-                '" tabindex="-1">A</button>'
+                '" tabindex="-1">Fill in</button>'
               : "") +
             "</td>";
           x +=
@@ -554,9 +559,9 @@ function editTemplate(summaryPrefix, picked) {
               .filter((a) => a.prefixURL !== undefined)
               .map((a) => a.type)
               .includes(item.type)
-              ? '<button title="Open link" class="dlgClick" data-op="onDlgEditTemplateFollow" data-id="' +
+              ? '<button title="Open what this box names in a new tab" class="dlgClick wtPlusFieldBtn" data-op="onDlgEditTemplateFollow" data-id="' +
                 i +
-                '" tabindex="-1">O</button>'
+                '" tabindex="-1">Open</button>'
               : "") +
             "</td>";
           x += "</tr>";
@@ -566,33 +571,29 @@ function editTemplate(summaryPrefix, picked) {
         .join("") +
       "</table>" +
       "</div>" +
-      '<div style="display:flex">' +
-      //Legend
-      '<button id="wtPlusLegendBtn" class="dlgClick" data-op="onDlgNone" tabindex="-1">Legend' +
-      '<table class="wtPlusLegend">' +
-      '<tr><td colspan="2" class="wtPlusRequired">Required</td></tr>' +
-      '<tr><td colspan="2" class="wtPlusPreferred">Preferred</td></tr>' +
-      '<tr><td colspan="2" class="wtPlusOptional">Optional</td></tr>' +
-      '<tr><td><img src="/images/icons/help.gif" border="0" width="22" height="22" alt="Help" /></td><td>Hover for hint</td></tr>' +
-      '<tr><td><button title="Restore value" class="dlgClick" data-op="onDlgNone">R</button></td><td>Restore value</td></tr>' +
-      '<tr><td><button title="Auto value" class="dlgClick" data-op="onDlgNone">A</button></td><td>Auto value</td></tr>' +
-      '<tr><td><button title="Open link" class="dlgClick" data-op="onDlgNone">O</button></td><td>Open link</td></tr>' +
-      "</table>" +
-      "</button>" +
-      '<div style="flex:1"></div>' +
-      '<a class="button" href="https://' +
-      mainDomain +
-      '/wiki/Space:WikiTree_Plus_Chrome_Extension#Edit_Template" target="_blank">Help</a>' +
-      //OK, Cancel
-      '<button style="text-align:right" class="dlgClick" data-op="onDlgEditTemplateBtn" data-id="0">Close</button>' +
-      '<button style="text-align:right" class="dlgClick" data-op="onDlgEditTemplateBtn" data-id="1" value="default">Update changes</button>' +
-      "</div>";
+      // The key: always there, one line, instead of a Legend that popped up cut off (2026-12-12). (section,
+      // not div: WBE Dark Mode paints every div)
+      '<section class="wtPlusKey">' +
+      '<span><i class="wtPlusRequired"></i>Required</span>' +
+      '<span><i class="wtPlusPreferred"></i>Preferred</span>' +
+      '<span><i class="wtPlusOptional"></i>Optional</span>' +
+      '<span><span class="icon--help wtPlusHint" aria-hidden="true"></span>Hover for a hint</span>' +
+      "</section>" +
+      '<section class="wtPlusDlgActions">' +
+      '<button class="dlgClick" data-op="onDlgEditTemplateBtn" data-id="1" value="default">Update changes</button>' +
+      "</section>";
 
     tb.elDlgParams = document.getElementById("wtPlusDlgParams");
 
     attachEvents("button.dlgClick", "click");
     attachEvents("input.dlgPaste", "paste");
     attachEvents("input.dlgPaste", "keypress");
+    // A box's Restore shows once its value differs from what it had when the form opened.
+    tb.elDlgParams.addEventListener("input", (event) => {
+      const input = event.target.closest("input.dlgPaste");
+      const item = input && tb.templateitems[input.dataset.id];
+      if (item) input.closest("tr").classList.toggle("wtPlusChanged", input.value !== (item.value ?? ""));
+    });
 
     tb.addToSummary = summaryPrefix + " Template:" + tb.template.name;
     if (tb.unknownParams)
@@ -603,7 +604,60 @@ function editTemplate(summaryPrefix, picked) {
       editTemplateNote("There's already " + article + tb.template.name + " sticker on this profile. This adds another.");
     }
     tb.elDlg.showModal();
+    tb.pictureFilled = picked ? { ...picked.params } : {};
+    if (hasPictures(tb.template.name)) addPictureSearch(summaryPrefix);
   }
+}
+
+/*********************************/
+/* Find a picture (in the form)  */
+/*********************************/
+
+// "Find a picture" above the fields of a sticker with collected pictures (2026-12-12): type what it shows,
+// pick one, and its picture and wording are filled in (stickerPicker.js).
+async function addPictureSearch(summaryPrefix) {
+  const params = tb.elDlgParams;
+  let found;
+  try {
+    const { pictureSearch } = await import(/* webpackChunkName: "sticker-picker" */ "./stickerPicker");
+    if (!params.isConnected || tb.elDlgParams !== params) return; // (that form has gone meanwhile)
+    const inputs = params.querySelectorAll("input");
+    const imageAt = tb.templateitems.findIndex((item) => PICTURE_PARAMS.includes(item.name.toLowerCase()));
+    found = pictureSearch({
+      template: tb.template.name,
+      image: imageAt === -1 ? "" : inputs[imageAt]?.value,
+      onPick: fillFromPicture,
+    });
+  } catch (error) {
+    console.error("WT+ pictures:", error);
+    return;
+  }
+  if (!found) return;
+  params.before(found.element);
+  // (a new sticker starts with the search; one being edited, or filled in already, with its fields)
+  if (summaryPrefix === "Added" && !tb.templateitems.some((item) => item.value)) found.search.focus();
+}
+
+// Fills the form from a picture picked in it (stickerSearch.js pictureFill says what changes). Returns a note
+// when wording of yours was kept, or "".
+function fillFromPicture(picked) {
+  const inputs = [...tb.elDlgParams.querySelectorAll("input")];
+  const fields = tb.templateitems.map((item, i) => ({
+    name: item.name,
+    value: inputs[i]?.value ?? "",
+    readOnly: !inputs[i] || inputs[i].readOnly,
+  }));
+  const { values, kept } = pictureFill(fields, tb.pictureFilled || {}, picked.params);
+  values.forEach((value, i) => {
+    if (inputs[i] && inputs[i].value !== value) {
+      inputs[i].value = value;
+      inputs[i].dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  });
+  tb.pictureFilled = { ...picked.params };
+  if (!kept.length) return "";
+  const theirs = kept.map((name) => "“" + picked.params[name.toLowerCase()] + "”").join(", ");
+  return "Your " + kept.join(" and ") + " was kept (the picture's: " + theirs + ").";
 }
 /*
 
@@ -797,6 +851,7 @@ function onDlgEditTemplateInitial(i) {
     var r = RegExp(item.initial.substring(9), "mg");
     e.value = tb.categories.match(r).join("\n").replace(r, "$1");
   }
+  e.dispatchEvent(new Event("input", { bubbles: true }));
   return false;
 }
 
@@ -804,6 +859,7 @@ function onDlgEditTemplateRestore(i) {
   var item = tb.templateitems[i];
   var e = tb.elDlgParams.querySelectorAll("input")[i];
   e.value = item.value;
+  e.dispatchEvent(new Event("input", { bubbles: true }));
   return false;
 }
 
@@ -840,78 +896,115 @@ function WikiTreeGetCategory(query, fixed) {
 /* Select template to add */
 /**************************/
 
-function selectTemplate(data) {
-  tb.elDlg.innerHTML =
-    "<h3>Select template</h3>" +
-    '<input type="checkbox" class="cbFilter" id="cb1" name="cb1" data-op="onDlgSelectTemplateFlt" data-id="1" value="Project Box"' +
-    (data == "Project Box" ? " checked" : "") +
-    '><label for="cb1"> Project Box</label><br>' +
-    '<input type="checkbox" class="cbFilter" id="cb2" name="cb2" data-op="onDlgSelectTemplateFlt" data-id="2" value="Sticker"' +
-    (data == "Sticker" ? " checked" : "") +
-    '><label for="cb2"> Sticker</label><br>' +
-    '<input type="checkbox" class="cbFilter" id="cb3" name="cb3" data-op="onDlgSelectTemplateFlt" data-id="3" value="Profile Box"' +
-    (data == "Profile Box" ? " checked" : "") +
-    '><label for="cb3"> Research Note</label><br>' +
-    '<input type="checkbox" class="cbFilter" id="cb4" name="cb4" data-op="onDlgSelectTemplateFlt" data-id="4" value="External Link"' +
-    (data == "External Link" ? " checked" : "") +
-    '><label for="cb4"> External Link</label><br>' +
-    '<input type="checkbox" class="cbFilter" id="cb5" name="cb5" data-op="onDlgSelectTemplateFlt" data-id="5" value="CategoryInfoBox"' +
-    (data == "CategoryInfoBox" ? " checked" : "") +
-    '><label for="cb5"> CategoryInfoBox</label><br>' +
-    '<label for="flt1">Filter: </label><input type="text" class="cbFilter" id="flt1" name="flt1" data-op="onDlgSelectTemplateFlt" data-id="9" autofocus><br>' +
-    '<div style="min-width: 558px;overflow-y:auto;height: 400px;"><table style="width: 100%;" id="tb">' +
-    dataTables.templates
-      .map(
-        (item) =>
-          '<tr class="trSelect" data-op="onDlgSelectTemplateTrSel"><td>' +
-          item.name +
-          "</td><td>" +
-          item.group +
-          "</td><td>" +
-          item.subgroup +
-          "</td></tr>"
-      )
-      .join("\n") +
-    "</table></div>" +
-    '<div style="text-align:right">' +
-    '<a class="button" href="https://' +
+// The kinds of template the Select template dialog can be narrowed to: [value, label].
+const TEMPLATE_KINDS = [
+  ["Project Box", "Project Box"],
+  ["Sticker", "Sticker"],
+  ["Profile Box", "Research Note"],
+  ["External Link", "External Link"],
+  ["CategoryInfoBox", "CategoryInfoBox"],
+];
+
+// The hint under the Select template and Select category lists.
+export const PICK_HINT = '<span class="wtPickHint">↑ ↓ to move · Enter or click to choose</span>';
+
+/**
+ * A WT+ dialog's top line (2026-12-12): its heading, then Help, then a × at the top right that closes it, as
+ * the Close button at the bottom used to (same op and data-id 0, so its handler and the tour still find it).
+ * @param {string} heading - HTML.
+ * @param {string} helpAnchor - The part of Space:WikiTree_Plus_Chrome_Extension that says how it works.
+ * @param {string} closeOp - The dialog's button handler.
+ */
+export function dialogTop(heading, helpAnchor, closeOp) {
+  return (
+    '<section class="wtPlusDlgTop"><h3>' +
+    heading +
+    '</h3><a class="wtPlusDlgHelp" href="https://' +
     mainDomain +
-    '/wiki/Space:WikiTree_Plus_Chrome_Extension#Add_Template" target="_blank">Help</a>' +
-    //OK, Cancel
-    '<button style="text-align:right" class="dlgClick" data-op="onDlgSelectTemplateBtn" data-id="0">Close</button>' +
-    '<button style="text-align:right" class="dlgClick" data-op="onDlgSelectTemplateBtn" data-id="1" value="default">Select</button>' +
-    "</div>";
+    "/wiki/Space:WikiTree_Plus_Chrome_Extension#" +
+    helpAnchor +
+    '" target="_blank">Help</a>' +
+    // (out of the Tab order, so it isn't where the cursor starts: Esc closes it too)
+    '<button type="button" class="dlgClick wtPlusDlgClose" data-op="' +
+    closeOp +
+    '" data-id="0" tabindex="-1" aria-label="Close" title="Close (Esc)">×</button></section>'
+  );
+}
+
+function selectTemplate(data) {
+  // (section and label, not div: WBE Dark Mode paints every div; 2026-12-12)
+  tb.elDlg.innerHTML =
+    '<section class="wtPick">' +
+    dialogTop("Select template", "Add_Template", "onDlgSelectTemplateBtn") +
+    '<section class="wtPickKinds" role="group" aria-label="Kinds of template">' +
+    TEMPLATE_KINDS.map(
+      ([value, label], i) =>
+        '<label class="wtPickKind"><input type="checkbox" class="cbFilter" id="cb' +
+        (i + 1) +
+        '" name="cb' +
+        (i + 1) +
+        '" data-op="onDlgSelectTemplateFlt" data-id="' +
+        (i + 1) +
+        '" value="' +
+        value +
+        '"' +
+        (data == value ? " checked" : "") +
+        "> " +
+        label +
+        "</label>"
+    ).join("") +
+    "</section>" +
+    '<label class="wtPickFilter" for="flt1"><span>Filter:</span><input type="text" class="cbFilter" id="flt1" name="flt1" data-op="onDlgSelectTemplateFlt" data-id="9" placeholder="Name or group" autocomplete="off" autofocus></label>' +
+    '<section class="wtPickScroll"><table id="tb" aria-label="Templates"></table></section>' +
+    '<section class="wtPickButtons">' +
+    PICK_HINT +
+    "</section>" +
+    "</section>";
   attachEvents("button.dlgClick", "click");
   attachEvents("input.cbFilter", "input");
-  attachEvents("tr.trSelect", "click");
+  // A click on a template, or Enter, opens it: there's no Select button (2026-12-12).
+  tb.templatePicker = pickList({
+    list: tb.elDlg.querySelector("#tb"),
+    rowSelector: "tr.trSelect",
+    keyTargets: [...tb.elDlg.querySelectorAll("input.cbFilter")],
+    home: tb.elDlg.querySelector("#flt1"),
+    onPick: (row) => addPickedTemplate(row.dataset.name),
+  });
   onDlgSelectTemplateFlt();
   tb.elDlg.showModal();
 }
 
 function onDlgSelectTemplateFlt() {
   var lb = tb.elDlg.querySelector("#tb");
-  var s0 = "";
+  var types = [];
   for (let i = 1; i <= 5; i++) {
-    if (tb.elDlg.querySelector("#cb" + i).checked)
-      s0 += (s0 == "" ? "" : "|") + tb.elDlg.querySelector("#cb" + i).value;
+    if (tb.elDlg.querySelector("#cb" + i).checked) types.push(tb.elDlg.querySelector("#cb" + i).value.toLowerCase());
   }
-  var r0 = new RegExp("(" + s0 + ")", "i");
-
-  var s1 = tb.elDlg.querySelector("#flt1").value;
-  var r1 = new RegExp(s1, "i");
+  // A pattern ("Ireland|Scotland", "^Died") when it is one; otherwise plain text, so a lone "(" or "[" no
+  // longer stops the list updating (2026-12-12).
+  var words = tb.elDlg.querySelector("#flt1").value.trim();
+  let has;
+  try {
+    const pattern = new RegExp(words, "i");
+    has = (value) => pattern.test(String(value || ""));
+  } catch {
+    const text = words.toLowerCase();
+    has = (value) => String(value || "").toLowerCase().includes(text);
+  }
 
   lb.innerHTML = dataTables.templates
     .filter(
       (item) =>
         item.status?.toLowerCase() === "approved" &&
-        (s0 === "" || item.type.match(r0)) &&
-        (s1 === "" || item.name.match(r1) || item.group.match(r1) || item.subgroup.match(r1))
-      //    ).map(item => '<option value="' + item.name + '">' + item.name + ' (' + item.group + ': ' + item.subgroup + ')</option>' ).join('\n')
+        (!types.length || types.some((type) => String(item.type || "").toLowerCase().includes(type))) &&
+        (!words || has(item.name) || has(item.group) || has(item.subgroup))
     )
     .map(
       (item) =>
-        '<tr class="trSelect" data-op="onDlgSelectTemplateTrSel">' +
-        `<td><a target="_blank" href="https://${mainDomain}/wiki/Template:${item.name}"><img src="${newTabIconURL}"'></a></td>` +
+        '<tr class="trSelect" data-name="' +
+        escapeHtml(item.name) +
+        '">' +
+        `<td><a target="_blank" href="https://${mainDomain}/wiki/Template:${item.name}" title="Open the template's page in a new tab"><img src="${newTabIconURL}" alt="Template page"></a></td>` +
         "<td>" +
         item.name +
         "</td><td>" +
@@ -921,31 +1014,21 @@ function onDlgSelectTemplateFlt() {
         "</td></tr>"
     )
     .join("\n");
-  attachEvents("tr.trSelect", "click");
+  if (!lb.rows.length) lb.innerHTML = '<tr><td class="wtPickNone">No templates match.</td></tr>';
+  tb.templatePicker?.refresh();
 }
 
-function onDlgSelectTemplateTrSel(tr) {
-  removeClass("tr.trSelect", "trSelected");
-  tr.classList.add("trSelected");
+function addPickedTemplate(templateName) {
+  tb.elDlg.close();
+  paramsCopy(templateName);
+  paramsInitialValues();
+  editTemplate("Added");
 }
 
-function onDlgSelectTemplateBtn(update) {
-  if (update === "1") {
-    if (tb.elDlg.querySelectorAll(".trSelected>td").length === 0) {
-      alert("No template selected: Select a template before closing the dialog");
-      return false;
-    }
-    tb.elDlg.close();
-    //Add template
-    var templateName = tb.elDlg.querySelectorAll(".trSelected>td")[1].innerText;
-    paramsCopy(templateName);
-    paramsInitialValues();
-    editTemplate("Added");
-  } else {
-    tb.elDlg.close();
-    tb.elDlg.innerHTML = "";
-    tb.addToSummary = "";
-  }
+function onDlgSelectTemplateBtn() {
+  tb.elDlg.close();
+  tb.elDlg.innerHTML = "";
+  tb.addToSummary = "";
   return false;
 }
 
@@ -1077,16 +1160,11 @@ function AutoUpdate() {
     alert("Nothing to change.");
   } else {
     tb.elDlg.innerHTML =
-      "<h3>Automated cleanup</h3>" +
+      dialogTop("Automated cleanup", "Profile_Cleanup", "onDlgProfileCleanupBtn") +
       s2 +
-      '<div style="text-align:right">' +
-      //OK, Cancel
-      '<a class="button" href="https://' +
-      mainDomain +
-      '/wiki/Space:WikiTree_Plus_Chrome_Extension#Profile_Cleanup" target="_blank">Help</a>' +
-      '<button style="text-align:right" class="dlgClick" data-op="onDlgProfileCleanupBtn" data-id="0">Close</button>' +
-      '<button style="text-align:right" class="dlgClick" data-op="onDlgProfileCleanupBtn" data-id="1" value="default">Select</button>' +
-      "</div>";
+      '<section class="wtPlusDlgActions">' +
+      '<button class="dlgClick" data-op="onDlgProfileCleanupBtn" data-id="1" value="default">Select</button>' +
+      "</section>";
     attachEvents("button.dlgClick", "click");
     attachEvents("input.cbInline", "input");
     tb.elDlg.showModal();
@@ -1173,22 +1251,17 @@ function onDlgProfileCleanupBtn(update) {
 
 function pasteSource() {
   tb.elDlg.innerHTML =
-    "<h3>Paste source</h3>" +
+    dialogTop("Paste source", "Paste_Sources", "onDlgPasteSourceBtn") +
     '<label for="srcPaste">Clipboard:</label><br>' +
-    '<textarea class="srcPaste" data-op="onDlgPasteSourcePaste" data-id="1" placeholder="Paste a source or URL here." rows="5" cols="80"></textarea><br>' +
+    '<textarea class="srcPaste" data-op="onDlgPasteSourcePaste" data-id="1" placeholder="Paste a source or URL here." rows="5" cols="80" autofocus></textarea><br>' +
     '<input type="checkbox" class="cbInline" id="cb1" name="cb1" data-op="onDlgPasteSourceCB" data-id="1" value="Inline"' +
     (tb.options.wtplusSourceInline ? " checked" : "") +
     '><label for="cb1"> Inline citation</label><br>' +
     '<label for="resultFld">Citation to add:</label><br>' +
     '<textarea class="resultFld" rows="5" cols="80"></textarea>' +
-    '<div style="text-align:right">' +
-    //OK, Cancel
-    '<a class="button" href="https://' +
-    mainDomain +
-    '/wiki/Space:WikiTree_Plus_Chrome_Extension#Paste_Sources" target="_blank">Help</a>' +
-    '<button style="text-align:right" class="dlgClick" data-op="onDlgPasteSourceBtn" data-id="0">Close</button>' +
-    '<button style="text-align:right" class="dlgClick" data-op="onDlgPasteSourceBtn" data-id="1" value="default">Select</button>' +
-    "</div>";
+    '<section class="wtPlusDlgActions">' +
+    '<button class="dlgClick" data-op="onDlgPasteSourceBtn" data-id="1" value="default">Select</button>' +
+    "</section>";
   attachEvents("button.dlgClick", "click");
   attachEvents("input.cbInline", "input");
   attachEvents("textarea.srcPaste", "paste");
@@ -1475,10 +1548,6 @@ const attachClass = (selector, className) => {
   document.querySelectorAll(selector).forEach((i) => i.classList.add(className));
 };
 
-const removeClass = (selector, className) => {
-  document.querySelectorAll(selector).forEach((i) => i.classList.remove(className));
-};
-
 /* Events */
 
 const attachEvents = (selector, eventType) => {
@@ -1537,7 +1606,6 @@ function mainEventLoop(event) {
   }
 
   if (op === "onDlgSelectTemplateFlt") return onDlgSelectTemplateFlt();
-  if (op === "onDlgSelectTemplateTrSel") return onDlgSelectTemplateTrSel(element);
   if (op === "onDlgSelectTemplateBtn") {
     event.preventDefault();
     return onDlgSelectTemplateBtn(id);

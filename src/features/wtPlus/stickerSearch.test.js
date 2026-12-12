@@ -1,5 +1,5 @@
 import { createHash } from "crypto";
-import { KINDS, findStickers, imageOf, imageUrl } from "./stickerSearch";
+import { KINDS, findStickers, imageOf, imageUrl, PICTURE_TEMPLATES, hasPictures, pictureFill } from "./stickerSearch";
 import data from "./stickerImages.json";
 
 const names = (query, kind) => findStickers(data.stickers, query, kind).map((sticker) => sticker.name);
@@ -76,3 +76,50 @@ test("imageUrl", () => {
   );
   expect(imageUrl(sticker, "www.wikitree.com")).toBe("https://www.wikitree.com/photo.php/7/74/Trtnik-2.jpg");
 });
+
+test("PICTURE_TEMPLATES are the templates in the list (but Image, which is for any picture)", () => {
+  const inList = new Set(data.stickers.map((sticker) => sticker.template));
+  inList.delete("Image");
+  expect(new Set(PICTURE_TEMPLATES)).toEqual(inList);
+  expect(hasPictures(" occupation ")).toBe(true);
+  expect(hasPictures("Image")).toBe(false);
+  expect(hasPictures("Died Young")).toBe(false);
+});
+
+describe("pictureFill", () => {
+  const form = (image, text) => [
+    { name: "image", value: image },
+    { name: "text", value: text },
+  ];
+  const blacksmith = { image: "Bob_Burley_s_Public_Domain_Images-64.png", text: "was a Blacksmith" };
+  const lady = { image: "Religion_Images-33.png" }; // (no wording of its own)
+
+  test("an empty form gets the picture and its wording", () => {
+    expect(pictureFill(form("", ""), {}, blacksmith)).toEqual({
+      values: [blacksmith.image, "was a Blacksmith"],
+      kept: [],
+    });
+  });
+
+  test("wording of your own stays, and is reported", () => {
+    expect(pictureFill(form("", "was a smith in Bristol"), {}, blacksmith)).toEqual({
+      values: [blacksmith.image, "was a smith in Bristol"],
+      kept: ["text"],
+    });
+  });
+
+  test("the last picture's wording is replaced, or emptied when the new one has none", () => {
+    const after = form(blacksmith.image, "was a Blacksmith");
+    expect(pictureFill(after, blacksmith, lady).values).toEqual([lady.image, ""]);
+    expect(pictureFill(after, blacksmith, { image: "x.png", text: "was a Farrier" }).values).toEqual([
+      "x.png",
+      "was a Farrier",
+    ]);
+  });
+
+  test("a box that's read only is left alone", () => {
+    const fields = [{ name: "image", value: "old.png", readOnly: true }, { name: "text", value: "" }];
+    expect(pictureFill(fields, {}, blacksmith).values).toEqual(["old.png", "was a Blacksmith"]);
+  });
+});
+

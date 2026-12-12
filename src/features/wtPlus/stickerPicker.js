@@ -11,10 +11,13 @@ Loaded only when it's opened (with its list), so it adds nothing to other pages.
 import "./stickerPicker.css";
 import { mainDomain } from "../../core/pageType";
 import { KINDS, findStickers, imageOf, imageUrl } from "./stickerSearch";
+import { pickList } from "./pickList";
 import data from "./stickerImages.json";
 
 const SUGGESTED = "Check the wording: it was suggested from the picture's name.";
 const THUMB_WIDTH = 75;
+// Staging lacks about a third of these pictures (it answers 403 for them), so show www's there (2026-12-12).
+const pictureDomain = mainDomain === "staging.wikitree.com" ? "www.wikitree.com" : mainDomain;
 
 const make = (tag, props = {}, ...children) => {
   const element = Object.assign(document.createElement(tag), props);
@@ -23,13 +26,13 @@ const make = (tag, props = {}, ...children) => {
 };
 
 function picture(sticker) {
-  const img = make("img", { alt: "", loading: "lazy", src: imageUrl(sticker, mainDomain, THUMB_WIDTH) });
+  const img = make("img", { alt: "", loading: "lazy", src: imageUrl(sticker, pictureDomain, THUMB_WIDTH) });
   // (no small version, perhaps because the picture is small already: try the picture itself)
   img.addEventListener(
     "error",
     () => {
       img.addEventListener("error", () => img.replaceWith(make("span", { textContent: "No picture" })), { once: true });
-      img.src = imageUrl(sticker, mainDomain);
+      img.src = imageUrl(sticker, pictureDomain);
     },
     { once: true }
   );
@@ -51,13 +54,13 @@ function card(sticker) {
     })
   );
   choose.wtSticker = sticker;
-  const link = (textContent, path, title) =>
+  const link = (textContent, path, title, domain = mainDomain) =>
     make("a", {
       textContent,
       title,
       target: "_blank",
       rel: "noopener",
-      href: "https://" + mainDomain + "/wiki/" + path,
+      href: "https://" + domain + "/wiki/" + path,
     });
   return make(
     "li",
@@ -66,7 +69,7 @@ function card(sticker) {
     make(
       "span",
       { className: "wtStickerLinks" },
-      link("Picture", "Image:" + imageOf(sticker), "Open the picture's page in a new tab"),
+      link("Picture", "Image:" + imageOf(sticker), "Open the picture's page in a new tab", pictureDomain),
       " · ",
       link("Source", source.page, "Collected on " + source.title + " (opens in a new tab)")
     )
@@ -159,3 +162,109 @@ export function pickSticker() {
     search.focus();
   });
 }
+
+/**
+ * "Find a picture" in the Edit Template form (2026-12-12): type "blacksmith", see the pictures collected for
+ * this template that match, and pick one with a click or Enter (↑ and ↓ move, as in the template list).
+ * @param {Object} options
+ * @param {string} options.template - The template's name.
+ * @param {string} [options.image] - The picture the form has now: its row gets a tick.
+ * @param {(picked: {template: string, params: Object<string, string>, note: string}) => string|void} options.onPick
+ * @returns {{element: HTMLElement, search: HTMLInputElement}|null} null when none were collected for it.
+ */
+export function pictureSearch({ template, image, onPick }) {
+  const wanted = template.trim().toLowerCase();
+  const own = data.stickers.filter((sticker) => sticker.template.toLowerCase() === wanted);
+  if (!own.length) return null;
+
+  const search = make("input", {
+    type: "text",
+    className: "wtPicSearchBox",
+    placeholder: "Type what it shows: blacksmith, nurse, Methodist…",
+    autocomplete: "off",
+  });
+  const count = make("span", { className: "wtPickStatus" });
+  count.setAttribute("role", "status");
+  const list = make("ul", { className: "wtPicList" });
+  list.setAttribute("aria-label", "Pictures");
+  const note = make("p", { className: "wtPicNote" });
+  note.setAttribute("role", "status");
+  // (section, not div: WBE Dark Mode paints every div)
+  const element = make(
+    "section",
+    { className: "wtPicSearch" },
+    make("label", { className: "wtPickFilter" }, make("span", { textContent: "Find a picture:" }), search, count),
+    make("section", { className: "wtPicScroll" }, list),
+    note
+  );
+
+  let chosen = image ? String(image).trim() : "";
+  const row = (sticker) => {
+    const { text } = sticker.params;
+    const li = make(
+      "li",
+      { className: "wtPicRow" + (chosen && imageOf(sticker) === chosen ? " wtPicChosen" : ""), title: sticker.also ? "Also: " + sticker.also : "" },
+      make("span", { className: "wtPicThumb" }, picture(sticker)),
+      make(
+        "span",
+        { className: "wtPicWords" },
+        make("span", { className: "wtPicName", textContent: sticker.name }),
+        make("span", {
+          className: "wtPicWording",
+          textContent: text || (["Occupation", "Religion"].includes(sticker.template) ? "Add your own wording" : ""),
+        })
+      )
+    );
+    li.wtSticker = sticker;
+    return li;
+  };
+
+  const picker = pickList({
+    list,
+    rowSelector: "li.wtPicRow",
+    keyTargets: [search],
+    home: search,
+    root: element,
+    onPick: (li) => {
+      const sticker = li.wtSticker;
+      chosen = imageOf(sticker);
+      list.querySelectorAll(".wtPicChosen").forEach((other) => other.classList.remove("wtPicChosen"));
+      li.classList.add("wtPicChosen");
+      const message = sticker.note || (sticker.suggested ? SUGGESTED : "");
+      // (onPick can answer with a note of its own, e.g. that your wording was kept)
+      const answer = onPick({ template: sticker.template, params: sticker.params, note: message });
+      note.textContent = [message, answer].filter(Boolean).join(" ");
+    },
+  });
+
+  const show = () => {
+    const found = findStickers(own, search.value, "all");
+    count.textContent = found.length === 1 ? "1 picture" : found.length + " pictures";
+    list.replaceChildren(...found.map(row));
+    if (!found.length) list.append(make("li", { className: "wtPicNone", textContent: "Nothing found. Try another word." }));
+    picker.refresh();
+  };
+  let waiting = 0;
+  search.addEventListener("input", () => {
+    clearTimeout(waiting);
+    waiting = setTimeout(() => {
+      waiting = 0;
+      show();
+    }, 120);
+  });
+  // (Enter straight after typing: the list catches up first, so it picks from what was typed. Capture, so
+  // this runs before pickList's own Enter.)
+  search.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key !== "Enter" || !waiting) return;
+      clearTimeout(waiting);
+      waiting = 0;
+      show();
+    },
+    true
+  );
+  show();
+  return { element, search };
+}
+

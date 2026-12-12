@@ -1,27 +1,35 @@
 import { wtAPICatCIBSearch } from "../../core/API/wtPlusAPI";
-import { tb, wtUpdateEdit, wtPlusNotice, wtSelectInEdit } from "./wtPlus";
+import { tb, wtUpdateEdit, wtPlusNotice, wtSelectInEdit, PICK_HINT, dialogTop } from "./wtPlus";
 import { mainDomain, isProfileEdit } from "../../core/pageType";
 import { revealInBiography } from "../../core/enhancedEditor";
 import { categoryRank, placeCategory, findCategoryInText } from "./templatePlacement";
+import { pickList } from "./pickList";
 
 /**************************/
 /* Select category to add */
 /**************************/
 
 export async function selectCIB(data, hideTopLevel) {
+  let picker;
+  let search = 0; // (an answer to an older search, arriving late, is dropped)
   const onDlgSelectCIBFlt = function () {
     let lb = tb.elDlgCIB.querySelector("#tb");
     let cntr = tb.elDlgCIB.querySelector("#cntr");
     var s0 = tb.elDlgCIB.querySelector("#cb1").value;
     var s1 = tb.elDlgCIB.querySelector("#flt1").value;
+    const thisSearch = ++search;
 
     if (s1.length < 3) {
       cntr.innerHTML = "enter word(s) to find";
+      lb.innerHTML = "";
+      picker.refresh();
     } else {
-      // Retrieve categories
+      // Retrieve categories (Enter waits for them, rather than picking one from the last search)
       cntr.innerHTML = "Retrieving...";
+      picker.setReady(false);
       wtAPICatCIBSearch("wtPlus_CIBPicker", s0, s1)
         .then((jsonData) => {
+          if (thisSearch !== search) return;
           let c = jsonData.response.categories;
           if (!c) {
             c = [];
@@ -43,9 +51,9 @@ export async function selectCIB(data, hideTopLevel) {
             .map((item) =>
               hideTopLevel && item.topLevel
                 ? ""
-                : "<tr>" +
-                  `<td><a target="_blank" href="https://${mainDomain}/wiki/Category:${item.category}"><img src="${newTabIconURL}"'></a></td>` +
-                  '<td class="tdSelect" data-op="onDlgSelectCIBTrSel" title="' +
+                : '<tr class="trSelect">' +
+                  `<td><a target="_blank" href="https://${mainDomain}/wiki/Category:${item.category}" title="Open the category's page in a new tab"><img src="${newTabIconURL}" alt="Category page"></a></td>` +
+                  '<td class="tdSelect" title="' +
                   (item.name ? "&#10;Name: " + item.name : "") +
                   (item.aka ? "&#10;aka:&#10;&nbsp;&nbsp;" + item.aka.replaceAll(";", "&#10;&nbsp;&nbsp;") : "") +
                   (item.parent ? "&#10;Parent: " + item.parent : "") +
@@ -77,30 +85,26 @@ export async function selectCIB(data, hideTopLevel) {
                   "</tr>"
             )
             .join("\n");
-          attachEvents("td.tdSelect", "click");
+          picker.refresh();
+          picker.setReady(true);
         })
         .catch((error) => {
+          if (thisSearch !== search) return;
           lb.innerHTML =
             '<tr><td style="color:var(--wbe-cb-danger, red)">Error in WikiTree+ server: ' + (error?.message || error) + "</td></tr>";
+          picker.refresh();
+          picker.setReady(true);
         });
     }
   };
 
-  const onDlgSelectCIBTrSel = function (td) {
-    removeClass("td.tdSelect", "tdSelected");
-    td.classList.add("tdSelected");
-  };
-
-  const onDlgSelectCIBBtn = function (update) {
+  // A click on a category, or Enter, adds it: there's no Select button (2026-12-12).
+  const onDlgSelectCIBBtn = function (update, row) {
     if (update === "1") {
-      if (tb.elDlgCIB.querySelectorAll("td.tdSelected").length === 0) {
-        alert("No category selected: Select a category before closing the dialog");
-        return false;
-      }
       tb.elDlgCIB.close();
       //Add template
 
-      const category = tb.elDlgCIB.querySelectorAll("td.tdSelected")[0].innerText;
+      const category = row.querySelector("td.tdSelect").innerText;
       const kind = tb.elDlgCIB.querySelector("#cb1").value;
       // Already there: show that one rather than adding it again (2026-12-11).
       const existing = findCategoryInText(tb.textAll, category);
@@ -135,17 +139,6 @@ export async function selectCIB(data, hideTopLevel) {
     return false;
   };
 
-  /* Classes */
-
-  // eslint-disable-next-line no-unused-vars
-  const attachClass = (selector, className) => {
-    document.querySelectorAll(selector).forEach((i) => i.classList.add(className));
-  };
-
-  const removeClass = (selector, className) => {
-    document.querySelectorAll(selector).forEach((i) => i.classList.remove(className));
-  };
-
   /* Events */
 
   const attachEvents = (selector, eventType) => {
@@ -160,7 +153,6 @@ export async function selectCIB(data, hideTopLevel) {
     const op = element.dataset.op;
     const id = element.dataset.id;
     if (op === "onDlgSelectCIBFlt") return onDlgSelectCIBFlt();
-    if (op === "onDlgSelectCIBTrSel") return onDlgSelectCIBTrSel(element);
     if (op === "onDlgSelectCIBBtn") {
       event.preventDefault();
       return onDlgSelectCIBBtn(id);
@@ -169,36 +161,36 @@ export async function selectCIB(data, hideTopLevel) {
 
   const newTabIconURL = chrome.runtime.getURL("images/newTab.png");
 
-  document.getElementById("toolbar").insertAdjacentHTML("beforeend", '<dialog id="wtPlusDlgCIB"></dialog>');
+  // (one dialog, made the first time: each opening used to add another)
+  if (!document.getElementById("wtPlusDlgCIB")) {
+    document.getElementById("toolbar").insertAdjacentHTML("beforeend", '<dialog id="wtPlusDlgCIB"></dialog>');
+  }
   tb.elDlgCIB = document.getElementById("wtPlusDlgCIB");
 
+  // (section and label, not div: WBE Dark Mode paints every div. The kind was a tick box that changed
+  // nothing, so it's a hidden value now; 2026-12-12.)
   tb.elDlgCIB.innerHTML =
-    "<h3>Select " +
+    '<section class="wtPick">' +
+    dialogTop("Select " + data + " Category", "Add_Template", "onDlgSelectCIBBtn") +
+    '<input type="hidden" class="cbFilter" id="cb1" value="' +
     data +
-    " Category</h3>" +
-    '<input type="checkbox" class="cbFilter" id="cb1" name="cb1" data-op="onDlgSelectCIBFlt" data-id="' +
-    data +
-    '" value="' +
-    data +
-    '" checked>' +
-    '<label for="cb1"> ' +
-    data +
-    "</label><br>" +
-    '<label for="flt1">Filter: </label><input type="text" class="cbFilter" id="flt1" name="flt1" data-op="onDlgSelectCIBFlt" data-id="9" autofocus>' +
-    '<label id="cntr">enter word(s) to find</label><br>' +
-    '<div style="min-width: 558px;overflow-y:auto;height: 400px;"><table style="width: 100%;" id="tb">' +
-    "</table></div>" +
-    '<div style="text-align:right">' +
-    '<a class="button" href="https://' + mainDomain + '/wiki/Space:WikiTree_Plus_Chrome_Extension#Add_Template" target="_blank">Help</a>' +
-    //OK, Cancel
-    '<button style="text-align:right" class="dlgClick" data-op="onDlgSelectCIBBtn" data-id="0">Close</button>' +
-    '<button style="text-align:right" class="dlgClick" data-op="onDlgSelectCIBBtn" data-id="1" value="default">Select</button>' +
-    "</div>";
+    '">' +
+    '<label class="wtPickFilter" for="flt1"><span>Filter:</span><input type="text" class="cbFilter" id="flt1" name="flt1" data-op="onDlgSelectCIBFlt" data-id="9" placeholder="At least 3 letters" autocomplete="off" autofocus>' +
+    '<span id="cntr" class="wtPickStatus" role="status">enter word(s) to find</span></label>' +
+    '<section class="wtPickScroll"><table id="tb" aria-label="Categories"></table></section>' +
+    '<section class="wtPickButtons">' +
+    PICK_HINT +
+    "</section>" +
+    "</section>";
   attachEvents("button.dlgClick", "click");
   attachEvents("input.cbFilter", "input");
-  //  attachEvents("td.tdSelect", "click");
+  picker = pickList({
+    list: tb.elDlgCIB.querySelector("#tb"),
+    rowSelector: "tr.trSelect",
+    keyTargets: [...tb.elDlgCIB.querySelectorAll("input.cbFilter")],
+    home: tb.elDlgCIB.querySelector("#flt1"),
+    onPick: (row) => onDlgSelectCIBBtn("1", row),
+  });
   onDlgSelectCIBFlt();
-  await tb.elDlgCIB.showModal();
-
-  console.log("out");
+  tb.elDlgCIB.showModal();
 }

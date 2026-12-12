@@ -502,10 +502,11 @@ export function editPageTourSteps(demo = {}, off = new Set(), onForTour = new Se
         menuButton("Templates"),
         { click: menuItem("Add Research Note Box"), open: MENU, waitFor: TEMPLATE_FILTER, settle: 400 },
         { type: RESEARCH_NOTE, into: TEMPLATE_FILTER, hold: 1200 },
-        { click: "dialog[open] tr.trSelect", has: RESEARCH_NOTE, hold: 800 },
         {
           caption: "Its details go in a form, and it's added to the biography, at the top where it belongs.",
-          click: 'dialog[open] button[data-op="onDlgSelectTemplateBtn"][data-id="1"]',
+          // (a click on the template opens its form: there's no Select button now)
+          click: "dialog[open] tr.trSelect",
+          has: RESEARCH_NOTE,
           waitFor: 'dialog[open] button[data-op="onDlgEditTemplateBtn"]',
           settle: 400,
           hold: 1500,

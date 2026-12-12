@@ -24,6 +24,26 @@ export const KINDS = [
   { id: "family", label: "Family", templates: ["Descendant", "Image"] },
 ];
 
+/*
+The templates whose Edit Template form offers "Find a picture" (2026-12-12): those with pictures in
+stickerImages.json, but not Image itself, which is for any picture. Here, not worked out from the list, so a
+form for another template doesn't load the list (stickerSearch.test.js checks the two agree).
+*/
+export const PICTURE_TEMPLATES = [
+  "Occupation",
+  "Religion",
+  "Medal",
+  "Veteran Recognition",
+  "Roll of Honor",
+  "The Great War",
+  "World War II",
+  "Descendant",
+];
+
+/** Whether a template's form offers "Find a picture". */
+export const hasPictures = (name) =>
+  PICTURE_TEMPLATES.some((template) => template.toLowerCase() === String(name || "").trim().toLowerCase());
+
 /** The file name of a sticker's picture. */
 export const imageOf = (sticker) => sticker.params.image || sticker.params["badge-image"] || sticker.params.file;
 
@@ -130,3 +150,32 @@ export function findStickers(stickers, query, kindId = "all") {
     .sort((a, b) => b.score - a.score)
     .map((found) => found.sticker);
 }
+
+// The parameters that hold a sticker's picture.
+export const PICTURE_PARAMS = ["image", "badge-image", "file"];
+
+/**
+ * What picking a picture in the Edit Template form does to its boxes (2026-12-12): the picture always goes
+ * in; anything else (the wording, a medal) only where the box is empty or still holds what the last picture
+ * put there, so wording of your own stays.
+ * @param {{name: string, value: string, readOnly?: boolean}[]} fields - The form's boxes, in order.
+ * @param {Object<string, string>} before - What the last picture put in, by lower-case name.
+ * @param {Object<string, string>} params - The picked picture's.
+ * @returns {{values: string[], kept: string[]}} values: each box's new value; kept: the names of boxes that
+ * kept a value of yours that differs from the picture's.
+ */
+export function pictureFill(fields, before, params) {
+  const kept = [];
+  const values = fields.map(({ name, value, readOnly }) => {
+    if (readOnly) return value;
+    const key = name.toLowerCase();
+    const theirs = params[key] ?? "";
+    const now = String(value ?? "").trim();
+    const ours = !now || now === String(before[key] ?? "").trim();
+    if (PICTURE_PARAMS.includes(key) ? key in params : ours) return theirs;
+    if (key in params && now !== theirs.trim()) kept.push(name);
+    return value;
+  });
+  return { values, kept };
+}
+
