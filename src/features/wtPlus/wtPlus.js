@@ -7,7 +7,14 @@ import { shouldInitializeFeature, getFeatureOptions } from "../../core/options/o
 import { dataTables, dataTableTemplateFindByName, dataTablesLoad } from "../../core/API/wtPlusData";
 import { selectCIB } from "./wtPlusDialogs";
 import { readEnhancedEditor, writeEnhancedEditor, revealInBiography, flashInEnhancedEditor } from "../../core/enhancedEditor";
-import { templateSlot, slotLookup, placeTemplate, findTemplateInText } from "./templatePlacement";
+import {
+  templateSlot,
+  slotLookup,
+  placeTemplate,
+  findTemplateInText,
+  findSameSticker,
+  isRepeatable,
+} from "./templatePlacement";
 
 export const tb = {};
 
@@ -386,12 +393,33 @@ export function wtUpdateEdit() {
 /* edit Template          */
 /**************************/
 
-function editTemplate(summaryPrefix) {
+// For text put inside an HTML attribute or element.
+const escapeHtml = (s) =>
+  String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+
+// A note under the heading of the Edit Template dialog.
+function editTemplateNote(message) {
+  tb.elDlg
+    .querySelector("h3")
+    ?.insertAdjacentHTML("afterend", '<p class="wtPlusAlreadyThere">' + escapeHtml(message) + "</p>");
+}
+
+// picked: the sticker chosen in the sticker image picker ({params, note}), if that's where this came from.
+function editTemplate(summaryPrefix, picked) {
   // A new box or sticker on a profile goes in its place (Help:Biographies#Proper_order), not at the cursor.
   // (isProfileEdit, not tb.nameSpace: that looks for an "Edit Person" title, and the page is now "Edit Profile of …")
   tb.placeAt = summaryPrefix === "Added" && isProfileEdit ? templateSlot(tb.template) : null;
   // A box or sticker is only wanted once: if it's already there, open that one instead (2026-12-11).
-  const existing = tb.placeAt !== null && tb.template ? findTemplateInText(tb.textAll, tb.template.name) : null;
+  // But a person can have two occupations or medals, so those are only "already there" when it's the same
+  // picture or medal, which is only known when one was picked (2026-12-12).
+  const sameName = tb.placeAt !== null && tb.template ? findTemplateInText(tb.textAll, tb.template.name) : null;
+  let existing = sameName;
+  if (sameName && picked) existing = findSameSticker(tb.textAll, tb.template.name, picked.params);
+  else if (sameName && isRepeatable(tb.template.name)) existing = null;
   if (existing) {
     const name = tb.template.name;
     tb.textBefore = tb.textAll.slice(0, existing.start);
@@ -402,12 +430,10 @@ function editTemplate(summaryPrefix) {
     paramsFromSelection();
     if (!tb.template) return;
     editTemplate("Edited");
-    tb.elDlg
-      .querySelector("h3")
-      ?.insertAdjacentHTML(
-        "afterend",
-        '<p class="wtPlusAlreadyThere">' + name + " is already on this profile, so this edits it rather than adding another.</p>"
-      );
+    editTemplateNote(
+      (picked ? "This " + name + " sticker" : name) +
+        " is already on this profile, so this edits it rather than adding another."
+    );
     wtSelectInEdit(existing.start, existing.end);
     return;
   }
@@ -492,7 +518,7 @@ function editTemplate(summaryPrefix) {
             'data-op="onDlgEditTemplatePaste" data-id="' +
             i +
             '" value="' +
-            item.value +
+            escapeHtml(item.value) +
             '" ';
           x += 'placeholder="' + itemDef.placeholder + '" ';
           x += 'list="wtPlusAutoComplete' + i + '" ';
@@ -571,6 +597,11 @@ function editTemplate(summaryPrefix) {
     tb.addToSummary = summaryPrefix + " Template:" + tb.template.name;
     if (tb.unknownParams)
       alert("Unrecognized parameters:\n" + tb.unknownParams + "\n\nThey will be removed, unless you cancel.");
+    if (picked?.note) editTemplateNote(picked.note);
+    if (sameName) {
+      const article = /^[aeiou]/i.test(tb.template.name) ? "an " : "a ";
+      editTemplateNote("There's already " + article + tb.template.name + " sticker on this profile. This adds another.");
+    }
     tb.elDlg.showModal();
   }
 }
@@ -916,6 +947,34 @@ function onDlgSelectTemplateBtn(update) {
     tb.addToSummary = "";
   }
   return false;
+}
+
+/*********************************/
+/* Find a sticker image          */
+/*********************************/
+
+// Picks a sticker from the collected pictures, then opens the Edit Template dialog filled in with it.
+async function findStickerImage() {
+  let picked;
+  try {
+    const { pickSticker } = await import(/* webpackChunkName: "sticker-picker" */ "./stickerPicker");
+    picked = await pickSticker();
+  } catch (error) {
+    console.error("WT+ sticker images:", error);
+    alert("The sticker images couldn't be opened. Reload the page and try again.");
+    return;
+  }
+  if (!picked) return;
+  if (!dataTables.templates || !dataTableTemplateFindByName(picked.template)) {
+    alert('Template "' + picked.template + '" is not recognised by the extension');
+    return;
+  }
+  paramsCopy(picked.template);
+  for (const item of tb.templateitems) {
+    item.value = picked.params[item.name.toLowerCase()] || "";
+  }
+  paramsInitialValues();
+  editTemplate("Added", picked);
 }
 
 function doSelectCIB(data) {
@@ -1389,6 +1448,10 @@ export async function wtPlus(params) {
 
       case "AddTemplate": //add any template
         selectTemplate(params.data);
+        break;
+
+      case "FindStickerImage": //add a sticker by its picture
+        findStickerImage();
         break;
 
       case "AddCIBCategory": //add any category

@@ -309,3 +309,75 @@ export function findCategoryInText(text, name) {
   }
   return null;
 }
+
+/*
+Stickers a person can have more than one of (2026-12-12): someone can have been a blacksmith and an
+innkeeper, or hold two medals. Adding one of these when there's one already adds another.
+*/
+const REPEATABLE = new Set([
+  "occupation",
+  "religion",
+  "medal",
+  "military decorations war of 1812",
+  "veteran recognition",
+  "roll of honor",
+  "descendant",
+]);
+
+/** Whether a profile can sensibly have this sticker twice. */
+export function isRepeatable(name) {
+  return REPEATABLE.has(normalizeTemplateName(name));
+}
+
+// The named parameters of a template's text ("{{…}}"), names in lower case. (Only a | outside any link
+// or template inside it separates them.)
+function templateParams(templateText) {
+  const params = {};
+  let depth = 0;
+  let part = "";
+  const add = () => {
+    const at = part.indexOf("=");
+    if (at !== -1) params[part.slice(0, at).trim().toLowerCase()] = part.slice(at + 1).trim();
+    part = "";
+  };
+  const inner = templateText.slice(2, -2);
+  for (let i = 0; i < inner.length; i++) {
+    const two = inner.slice(i, i + 2);
+    if (two === "[[" || two === "{{" || two === "]]" || two === "}}") {
+      depth += two === "[[" || two === "{{" ? 1 : -1;
+      part += two;
+      i++;
+    } else if (inner[i] === "|" && depth === 0) add();
+    else part += inner[i];
+  }
+  add();
+  return params;
+}
+
+// What tells one sticker of a template from another: its picture, or its medal.
+const IDENTIFYING = ["image", "badge-image", "file", "medal"];
+
+/**
+ * Where a sticker with the same picture (or the same medal) is in the text ({start, end}), or null.
+ * @param {string} text - The whole biography.
+ * @param {string} name - The template's name.
+ * @param {Object<string, string>} params - The parameters of the one being added.
+ */
+export function findSameSticker(text, name, params) {
+  const wanted = normalizeTemplateName(name);
+  for (let i = text.indexOf("{{"); i !== -1; i = text.indexOf("{{", i + 2)) {
+    const end = templateEnd(text, i);
+    if (end === -1) break;
+    const found = text.slice(i, end);
+    if (normalizeTemplateName(found.slice(2, -2).split("|")[0]) !== wanted) continue;
+    const there = templateParams(found);
+    if (
+      IDENTIFYING.some(
+        (key) => params[key] && there[key] && normalizeTemplateName(params[key]) === normalizeTemplateName(there[key])
+      )
+    ) {
+      return { start: i, end };
+    }
+  }
+  return null;
+}

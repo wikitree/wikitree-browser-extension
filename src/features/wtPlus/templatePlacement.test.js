@@ -302,3 +302,45 @@ describe("already there", () => {
     expect(findCategoryInText(text, "Shropshire")).toBe(null);
   });
 });
+
+describe("stickers a person can have more than one of", () => {
+  const { isRepeatable, findSameSticker } = require("./templatePlacement");
+  const text =
+    "== Biography ==\n{{Occupation\n|image= ADWP-974.png\n|text= was an Actor in [[London-1|London]]\n}}\n" +
+    "{{Medal |medal=Military Cross |image=A-1.jpg}}\nText.";
+
+  test("occupations and medals can repeat; Died Young and the project boxes can't", () => {
+    expect(isRepeatable("Occupation")).toBe(true);
+    expect(isRepeatable("veteran_Recognition")).toBe(true);
+    expect(isRepeatable("Died Young")).toBe(false);
+    expect(isRepeatable("England")).toBe(false);
+  });
+
+  test("the same picture is the same sticker, whatever its spacing", () => {
+    const start = text.indexOf("{{Occupation");
+    const same = { start, end: text.indexOf("}}") + 2 };
+    expect(findSameSticker(text, "Occupation", { image: "ADWP-974.png" })).toEqual(same);
+    expect(findSameSticker(text, "occupation", { image: "ADWP 974.png" })).toBe(null);
+    expect(findSameSticker(text.replace("ADWP-974", "My Image-1"), "Occupation", { image: "My_Image-1.png" })).not.toBe(null);
+  });
+
+  test("another picture, another template or no picture isn't", () => {
+    expect(findSameSticker(text, "Occupation", { image: "ADWP-975.png" })).toBe(null);
+    expect(findSameSticker(text, "Religion", { image: "ADWP-974.png" })).toBe(null);
+    expect(findSameSticker(text, "Occupation", { text: "was an Actor" })).toBe(null);
+    expect(findSameSticker("", "Occupation", { image: "ADWP-974.png" })).toBe(null);
+  });
+
+  test("the same medal is the same sticker, even with another picture", () => {
+    expect(findSameSticker(text, "Medal", { medal: "Military Cross", image: "B-2.jpg" })).not.toBe(null);
+    expect(findSameSticker(text, "Medal", { medal: "Military Medal", image: "B-2.jpg" })).toBe(null);
+  });
+
+  test("finds the second one of a template", () => {
+    const two = text + "\n{{Occupation|image=X-1.jpg|text=was a Baker}}";
+    expect(findSameSticker(two, "Occupation", { image: "X-1.jpg" })).toEqual({
+      start: two.lastIndexOf("{{Occupation"),
+      end: two.length,
+    });
+  });
+});

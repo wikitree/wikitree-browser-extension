@@ -76,6 +76,13 @@ export default [
       },
       {
         featureid: "wtplus",
+        title: "Find a Sticker Image",
+        hint: "Finds a picture for an occupation, religion, medal or other sticker, and adds the sticker with it.",
+        call: wtPlus,
+        params: { action: "FindStickerImage" },
+      },
+      {
+        featureid: "wtplus",
         title: "Add Research Note Box",
         hint: "Adds Research Note Box template using search and also edit all template fields.",
         call: wtPlus,
