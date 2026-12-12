@@ -187,7 +187,10 @@ function createSpecialCollapsibles() {
       const $el = $(this);
       insertionPoints.push({ forText: getForText($el), at: $el, siblings: false });
     });
+  // A bio heading such as "== Comments ==" gets the same id as the page's own section;
+  // skip headings so only the real Comments and Matches sections are picked up.
   $("#Comments, #Matches")
+    .not(":header")
     .add($("p:contains('eatured connections')").closest("section"))
     .each(function () {
       const $el = $(this);
@@ -266,21 +269,25 @@ function collapseSpecificSections(options) {
     if (options.collapseProfilesDirective) collapseSectionByTarget("Advance_Directive");
     if (options.collapseProfilesMemories) collapseSectionByTarget("Memories");
     if (options.collapseProfilesCollaboration) collapseSectionByTarget("Collaboration");
-    if (options.collapseProfilesComments) collapseSectionByTarget("Comments");
-    if (options.collapseProfilesMatches) collapseSectionByTarget("Matches");
-    if (options.collapseProfilesFeatured) collapseSectionByTarget("Featured ");
+    if (options.collapseProfilesComments) collapseSectionByTarget("Comments", { special: true });
+    if (options.collapseProfilesMatches) collapseSectionByTarget("Matches", { special: true });
+    if (options.collapseProfilesFeatured) collapseSectionByTarget("Featured ", { special: true });
   } else if (isSpacePage) {
     if (options.collapseSpacesResearchNotes) collapseSectionByTarget("Research_Notes");
     if (options.collapseSpacesSources) collapseSectionByTarget("Sources");
     if (options.collapseSpacesAcknowledgments) collapseSectionByTarget("Acknowledgments");
     if (options.collapseSpacesMemories) collapseSectionByTarget("Memories");
     if (options.collapseSpacesCollaboration) collapseSectionByTarget("Collaboration");
-    if (options.collapseSpacesComments) collapseSectionByTarget("Comments");
+    if (options.collapseSpacesComments) collapseSectionByTarget("Comments", { special: true });
   }
 }
 
-function collapseSectionByTarget(targetId) {
-  $(`button.collapse-toggle[data-anchor^="${targetId}"]`).trigger("click");
+// special: the section is one of the page's own (Comments, Matches, Featured connections), whose
+// buttons are .special-collapse-button. A bio heading with the same name gets an ordinary button
+// with the same data-anchor, and it must not be collapsed with the page section.
+function collapseSectionByTarget(targetId, { special = false } = {}) {
+  const only = special ? ".special-collapse-button" : "";
+  $(`button.collapse-toggle${only}[data-anchor^="${targetId}"]`).trigger("click");
 }
 
 function attachCollapseToggleHandler() {
