@@ -417,6 +417,40 @@ const nonEnglishMonthNames = {
   //"oktober": "October",
   // "november": "November",
   // "december": "December",
+  // Czech (nominative, genitive and locative: "květen 1890", "5. května 1890", "v květnu 1890")
+  leden: "January",
+  ledna: "January",
+  lednu: "January",
+  únor: "February",
+  února: "February",
+  únoru: "February",
+  březen: "March",
+  března: "March",
+  březnu: "March",
+  duben: "April",
+  dubna: "April",
+  dubnu: "April",
+  květen: "May",
+  května: "May",
+  květnu: "May",
+  červen: "June",
+  června: "June",
+  červnu: "June",
+  červenec: "July",
+  července: "July",
+  červenci: "July",
+  srpen: "August",
+  srpna: "August",
+  srpnu: "August",
+  září: "September",
+  říjen: "October",
+  října: "October",
+  říjnu: "October",
+  listopad: "November",
+  listopadu: "November",
+  prosinec: "December",
+  prosince: "December",
+  prosinci: "December",
 };
 
 const monthShortNames = monthNames.map((month) => month.substr(0, 3));
@@ -530,6 +564,15 @@ function replaceNonEnglishMonth(month) {
   return month; // Return the original month if no match is found
 }
 
+// Czech "v květnu 1890" ("in May 1890"): drop the "v" when a month name follows it
+function stripCzechMonthPreposition(input) {
+  const match = input.match(/^ve?\s+(\p{L}+)(?=\s)/iu);
+  if (match && replaceNonEnglishMonth(match[1]) !== match[1]) {
+    return input.slice(match[0].length - match[1].length);
+  }
+  return input;
+}
+
 const monthTypoPattern = /^(\d+)?\.?\s*(\p{L}+)\s*(\d{1,2})?,?\s*(\d+)$/u;
 
 function fixMonthTypos(input) {
@@ -582,6 +625,7 @@ function fixDates() {
     }
 
     input = sanitizeInput(input);
+    input = stripCzechMonthPreposition(input);
     console.log("After sanitization:", input);
 
     // Check if the input is just a year and convertDD-MM-YYYY option is not 'always'
