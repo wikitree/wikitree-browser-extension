@@ -89,7 +89,9 @@ img.myConnectionsNoSpouse {
 .peopleTable td.created,
 .peopleTable td.edited,
 .peopleTable th.created,
-.peopleTable th.edited {
+.peopleTable th.edited,
+.peopleTable .filter-row th.filter-for-created,
+.peopleTable .filter-row th.filter-for-edited {
   display: none;
 }
 
@@ -98,7 +100,9 @@ img.myConnectionsNoSpouse {
 .peopleTable.wide td.created,
 .peopleTable.wide td.edited,
 .peopleTable.wide th.created,
-.peopleTable.wide th.edited {
+.peopleTable.wide th.edited,
+.peopleTable.wide .filter-row th.filter-for-created,
+.peopleTable.wide .filter-row th.filter-for-edited {
   display: table-cell;
 }
 
@@ -314,4 +318,194 @@ h2 button.categoryTablesButton.small,
 #onlyUnconnected.active {
   background-color: forestgreen;
   color: white;
+}
+
+/* Show columns chooser and family-count colours */
+#categoryTableOptions {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.35em 1em;
+  align-items: center;
+  margin: 0.75em 0;
+  padding: 0.5em 0.75em;
+  border: 1px solid #ddd;
+  border-radius: 0.4em;
+  background: #fafafa;
+  font-size: 0.9em;
+}
+#categoryTableOptions .optionsLabel {
+  font-weight: bold;
+  white-space: nowrap;
+}
+#categoryTableOptions .optionsControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25em 1.25em;
+}
+#categoryTableOptions .columnChoice {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  margin: 0;
+  white-space: nowrap;
+  cursor: pointer;
+  font-weight: normal;
+}
+#categoryTableOptions .columnChoice input {
+  margin: 0;
+}
+#categoryTableOptions .optionsNote,
+#categoryTableOptions .familyKey {
+  color: #666;
+}
+#categoryTableOptions .keyItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  white-space: nowrap;
+  cursor: help;
+}
+.famSwatch {
+  display: inline-block;
+  min-width: 2em;
+  padding: 0 4px;
+  text-align: center;
+  border: 1px solid #ddd;
+  color: #222;
+}
+.peopleTable .wbeColHidden {
+  display: none !important;
+}
+.peopleTable .wbeColShown {
+  display: table-cell !important;
+}
+.peopleTable td.famCount {
+  text-align: center;
+  white-space: nowrap;
+}
+.peopleTable .filter-row th.famCount input {
+  width: 4em;
+}
+.peopleTable td.fam-complete,
+.famSwatch.fam-complete {
+  background: #c6c6c6;
+}
+.peopleTable td.fam-unmarked,
+.famSwatch.fam-unmarked {
+  background: rgba(255, 255, 0, 0.25);
+}
+.peopleTable td.fam-no-father,
+.famSwatch.fam-no-father {
+  background: #9ec3ec;
+}
+.peopleTable td.fam-no-mother,
+.famSwatch.fam-no-mother {
+  background: #f3b9cf;
+}
+.peopleTable td.fam-no-parents,
+.famSwatch.fam-no-parents {
+  background: #c7a6e0;
+}
+/* Room for the ">1850, <1900" hint in the date filter boxes */
+.peopleTable .filter-row th.yearFilter input {
+  min-width: 7.5em;
+}
+/* Family-sheet and privacy icons sit inside the name cell, before the name,
+   instead of overlapping each other outside the table. !important because
+   another stylesheet on WikiTree pages (not WBE's) forces .familyHome and
+   .privacyImage to position: absolute !important. */
+.peopleTable.category td.connectionsName {
+  white-space: nowrap;
+}
+.peopleTable.category td.connectionsName img.familyHome,
+.peopleTable.category td.connectionsName img.privacyImage {
+  position: static !important;
+  float: none !important;
+  left: auto !important;
+  top: auto !important;
+  display: inline-block !important;
+  vertical-align: middle;
+  margin: 0 0.35em 0 0 !important;
+  border: none;
+  box-shadow: none;
+}
+.peopleTable.category td.connectionsName img.familyHome {
+  width: 18px !important;
+  height: 18px !important;
+}
+/* The site's coloured padlock (its .privacy--NN colours and padlock SVGs), sized for a row. */
+.peopleTable.category td.connectionsName .privacy {
+  display: inline-block;
+  vertical-align: middle;
+  width: 20px !important;
+  height: 20px !important;
+  background-size: 12px 12px !important;
+  margin: 0 0.35em 0 0;
+}
+.peopleTable.category td.connectionsName .privacy--60 {
+  border-width: 1px;
+}
+/* Colour-blind support writes the privacy level beside the padlock: leave it room. */
+html body.wbe-cb-privacy-number .peopleTable.category td.connectionsName .privacy,
+html body.wbe-cb-privacy-both .peopleTable.category td.connectionsName .privacy {
+  margin-right: 1.15em;
+}
+/* Optional extra columns */
+.peopleTable.category td.ageAtDeath,
+.peopleTable.category td.photo,
+.peopleTable.category td.bioSize {
+  text-align: center;
+  white-space: nowrap;
+}
+.peopleTable.category td.wtId {
+  white-space: nowrap;
+}
+.peopleTable.category td.managers,
+.peopleTable.category td.profileCategories,
+.peopleTable.category td.templates {
+  font-size: 0.9em;
+}
+.peopleTable.category td.managers a {
+  white-space: nowrap;
+}
+/* Categories and templates as pills */
+.peopleTable.category td.profileCategories,
+.peopleTable.category td.templates {
+  min-width: 14em;
+  max-width: 26em;
+  white-space: normal !important; /* wrap even in Wide Table mode */
+  line-height: 1.9;
+}
+.peopleTable.category .wbePill {
+  display: inline-block;
+  padding: 0 0.6em;
+  margin: 0.1em 0.15em;
+  border: 1px solid #cfd8cf;
+  border-radius: 1em;
+  background: #f1f6f1;
+  color: #333;
+  font-size: 0.85em;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+.peopleTable.category a.wbePill {
+  color: #1a5e1a;
+  text-decoration: none;
+  /* WikiTree styles category links in bold; keep pills plain */
+  font-weight: normal !important;
+}
+.peopleTable.category a.wbePill:hover {
+  background: #dfeedf;
+}
+.peopleTable.category td.templates .wbePill {
+  border-color: #d7d2e6;
+  background: #f4f2fa;
+}
+.peopleTable.category .orphaned {
+  color: #888;
+  font-style: italic;
+}
+.peopleTable .filter-row th.numFilter input {
+  width: 4em;
 }

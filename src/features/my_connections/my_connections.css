@@ -147,14 +147,18 @@ body.my-connections img.myConnectionsNoSpouse {
 body.my-connections .peopleTable #created,
 body.my-connections .peopleTable #edited,
 body.my-connections .peopleTable td.created,
-body.my-connections .peopleTable td.edited {
+body.my-connections .peopleTable td.edited,
+body.my-connections .peopleTable .filter-row th.filter-for-created,
+body.my-connections .peopleTable .filter-row th.filter-for-edited {
   display: none;
 }
 
 body.my-connections .peopleTable.wide #created,
 body.my-connections .peopleTable.wide #edited,
 body.my-connections .peopleTable.wide td.created,
-body.my-connections .peopleTable.wide td.edited {
+body.my-connections .peopleTable.wide td.edited,
+body.my-connections .peopleTable.wide .filter-row th.filter-for-created,
+body.my-connections .peopleTable.wide .filter-row th.filter-for-edited {
   display: table-cell;
 }
 

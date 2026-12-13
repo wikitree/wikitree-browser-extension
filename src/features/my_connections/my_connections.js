@@ -18,6 +18,15 @@ import { mainDomain } from "../../core/pageType";
 import { profilePerson } from "../../core/common";
 import { firstNameVariants, loadFirstNameVariants } from "../auto_bio/first_name_variants_loader.js";
 import { getNameVariantsAll } from "../auto_bio/nameUtils.js";
+import {
+  buildChildrenByParent,
+  computeFamilyCounts,
+  familyBodyCells,
+  familyHeaderCells,
+  familyRowData,
+} from "../category_tables/family_counts.js";
+import { YEAR_FILTER_PLACEHOLDER, YEAR_FILTER_TITLE } from "../category_tables/year_filter.js";
+import { EXTRA_FIELDS, extraColumnData, extraHeaderCells } from "../category_tables/extra_columns.js";
 
 const WBE_MYC_APP_ID = "WBE_my_connections";
 
@@ -819,13 +828,30 @@ export async function addPeopleTable(IDstring, tableID, insAfter, tableClass = "
 
   combinedPeople = await getDegree2WithNuclear(
     IDstring.split(","), // degree-2 IDs (array)
-    WBE_MYC_APP_ID
+    WBE_MYC_APP_ID,
+    tableClass == "category" ? EXTRA_FIELDS : [] // Category Table's optional columns
   );
 
   //console.log(JSON.parse(JSON.stringify(combinedPeople)));
   peopleArr = Object.values(combinedPeople); // <-- refresh the cache
 
   buildNuclearArrays(combinedPeople);
+
+  // Category Table: CC7-style counts of parents, siblings, spouses and children.
+  const showFamilyCounts = tableClass == "category";
+  const familyCountsById = new Map();
+  // This page's category, left out of the Categories column (every row has it).
+  const currentCategory = showFamilyCounts
+    ? decodeURIComponent(window.location.pathname.split("/wiki/")[1] || "")
+        .replace(/^Category:/, "")
+        .replace(/ /g, "_")
+    : "";
+  if (showFamilyCounts) {
+    const childrenByParent = buildChildrenByParent(combinedPeople);
+    Object.values(combinedPeople).forEach((person) => {
+      familyCountsById.set(String(person.Id), computeFamilyCounts(person, combinedPeople, childrenByParent));
+    });
+  }
 
   //console.log(JSON.parse(JSON.stringify(combinedPeople)));
 
@@ -940,18 +966,27 @@ export async function addPeopleTable(IDstring, tableID, insAfter, tableClass = "
     let missingChildren = "";
     if (specialMyConnectionsMatch != null) {
       missingFather = "<th id='missing-father' title='Missing father'>F</th>";
-      missingMother = "<th id='missing-mother' title='Missing father'>M</th>";
+      missingMother = "<th id='missing-mother' title='Missing mother'>M</th>";
       missingSibling = "<th id='missing-sibling' title='Sibling count'>Si</th>";
       missingSpouse = "<th id='missing-spouse' title='Missing spouse? / Spouse count'>Sp</th>";
       missingChildren = "<th id='missing-children'title='Missing children? / Child count'>Ch</th>";
     }
+
+    // Category Table: year syntax (>1850, 1850-1900, ...) in the date filter boxes.
+    const yearFilterAttrs = showFamilyCounts
+      ? ` class='yearFilter' data-filter-placeholder='${YEAR_FILTER_PLACEHOLDER}' data-filter-title='${YEAR_FILTER_TITLE}'`
+      : "";
 
     let tableIDBit = "";
     if (tableID && !(tableID == "centenarians" || tableID == "superCentenarians" || tableID == "category")) {
       tableIDBit = "data-table-id='" + tableID + "' ";
     }
     aTable = $(
-      `<table class='peopleTable ${tableClass}' id='${tableID}' ${tableIDBit}>${aCaption}<thead><tr>${missingFather}${missingMother}${missingSibling}${missingSpouse}${missingChildren}${ahnenHeader}${relTH}<th id='firstname' data-order=''>Given name(s)</th><th id='lnab'>LNAB</th><th id='lnc' data-order=''>CLN</th><th id='birthdate' data-order=''>Birth date</th><th data-order='' id='birthlocation'>Birth place</th><th data-order='' id='deathdate'>Death date</th><th data-order='' id='deathlocation'>Death place</th>${livedForCol}${setAs}${childrenCountTH}${emptyTD}<th id='created' data-order='' >Created</th><th id='edited' data-order='' >Edited</th></tr></thead><tbody></tbody></table>`
+      `<table class='peopleTable ${tableClass}' id='${tableID}' ${tableIDBit}>${aCaption}<thead><tr>${missingFather}${missingMother}${missingSibling}${missingSpouse}${missingChildren}${ahnenHeader}${relTH}<th id='firstname' data-order=''>Given name(s)</th><th id='lnab' title='Last Name at Birth'>LNAB</th><th id='lnc' data-order='' title='Current Last Name'>CLN</th>${
+        showFamilyCounts ? familyHeaderCells() : ""
+      }<th id='birthdate' data-order=''${yearFilterAttrs}>Birth date</th><th data-order='' id='birthlocation'>Birth place</th><th data-order='' id='deathdate'${yearFilterAttrs}>Death date</th><th data-order='' id='deathlocation'>Death place</th>${livedForCol}${
+        showFamilyCounts ? extraHeaderCells() : ""
+      }${setAs}${childrenCountTH}${emptyTD}<th id='created' data-order='' >Created</th><th id='edited' data-order='' >Edited</th></tr></thead><tbody></tbody></table>`
     );
 
     if (window.isMyUnconnecteds == true) {
@@ -1678,6 +1713,19 @@ export async function addPeopleTable(IDstring, tableID, insAfter, tableClass = "
       let dataMissingChildren = "data-missing-children='" + dataMissingChildrenNumber + "' ";
       const dataConnected = "data-connected='" + mPerson.Connected + "' ";
       let dataMissingSibling = "data-missing-sibling='" + mPerson.siblingCount + "' ";
+      const familyCounts = showFamilyCounts ? familyCountsById.get(String(mPerson.Id)) : null;
+      const familyData = showFamilyCounts ? familyRowData(familyCounts) : "";
+      const familyCells = showFamilyCounts ? familyBodyCells(familyCounts) : "";
+      const extra = showFamilyCounts
+        ? extraColumnData(mPerson, deathAge, currentCategory, mainDomain)
+        : { cells: "", rowData: "" };
+
+      // Category Table: the site's own coloured privacy padlock (WikiTree's CSS draws it).
+      let privacyIcon = `<img class='privacyImage' src='${privacy}' title='${privacyTitle}' height='7' width='7'>`;
+      if (showFamilyCounts) {
+        const level = [10, 20, 30, 35, 40, 50, 60].includes(Number(privacyLevel)) ? Number(privacyLevel) : 10;
+        privacyIcon = `<span class='privacy privacy--${level}' title='Privacy Level: ${privacyTitle}' data-wbe-privacy='${level}'></span>`;
+      }
 
       let aLine = $(
         `<tr ${dataMissingFather}
@@ -1686,6 +1734,8 @@ export async function addPeopleTable(IDstring, tableID, insAfter, tableClass = "
         ${dataMissingSibling}
         ${dataMissingChildren}
         ${dataConnected}
+        ${familyData}
+        ${extra.rowData}
         ${ancestorData} data-created='${dataCreated}' data-edited='${dataEdited}' data-name='${mPerson.Name}' data-locations='${oLocations}' data-firstname='${mPerson.FirstName}' data-lnab='${mPerson.LastNameAtBirth}'  data-lnc='${mPerson.LastNameCurrent}' data-birthdate='${dBirthDate}' data-deathdate='${dDeathDate}' data-birthlocation='${birthLocation}' data-birthlocation-reversed='${birthLocationReversed}' data-deathlocation='${deathLocation}' data-deathlocation-reversed='${deathLocationReversed}' ${livedToDays}  class='${aClass} ${mPerson.Gender}'>
         ${missingFatherCell}
         ${missingMotherCell}
@@ -1694,12 +1744,14 @@ export async function addPeopleTable(IDstring, tableID, insAfter, tableClass = "
         ${missingChildrenCell}
         ${ahnenCell}
         ${relCell}
-        <td class='connectionsName'  title='${unknownText}'><img class='familyHome' src='${homeIconURL}' width='18' height='18'><img class='privacyImage' src='${privacy}' title='${privacyTitle}' height='7' width='7'>${oLink}</td>
+        <td class='connectionsName'  title='${unknownText}'><img class='familyHome' src='${homeIconURL}' width='18' height='18'>${privacyIcon}${oLink}</td>
         <td class='lnab'><a href="https://${mainDomain}/index.php?title=Special:Surname&order=name&layout=table&s=${mPerson.LastNameAtBirth}">${mPerson.LastNameAtBirth}</a></td>
         <td class='lnc'><a href="https://${mainDomain}/index.php?title=Special:Surname&order=name&layout=table&s=${mPerson.LastNameCurrent}">${mPerson.LastNameCurrent}</a></td>
+        ${familyCells}
         <td class='aDate birthdate'>${birthDate}</td><td class='location birthlocation'>${birthLocation}</td>
         <td  class='aDate deathdate'>${deathDate}</td><td class='location deathlocation'>${deathLocation}</td>
         ${livedToCell}
+        ${extra.cells}
         ${actionButton}
         <td class='created'>${createdText}</td>
         <td class='edited'>${editedText}</td>
@@ -2756,7 +2808,7 @@ function buildNuclearArrays(people) {
  *                                    • full records for every 2-degree person
  *                                    • minimal records (Id, Father, Mother, Spouses) for nuclear relatives
  */
-export async function getDegree2WithNuclear(degree2Ids, appId = WBE_MYC_APP_ID) {
+export async function getDegree2WithNuclear(degree2Ids, appId = WBE_MYC_APP_ID, extraFields = []) {
   const fullFields = [
     "FirstName",
     "MiddleName",
@@ -2776,9 +2828,11 @@ export async function getDegree2WithNuclear(degree2Ids, appId = WBE_MYC_APP_ID) 
     "Spouses",
     "Privacy",
     "DataStatus",
+    "NoChildren",
+    ...extraFields,
   ].join(",");
 
-  const thinFields = "Id,Father,Mother,Spouses";
+  const thinFields = "Id,Father,Mother,Spouses,NoChildren";
 
   /* ---------- pass 1 : full record for each 2-degree profile ---------- */
   let [, , fullPeople] = await WikiTreeAPI.getPeople(appId, degree2Ids, fullFields);

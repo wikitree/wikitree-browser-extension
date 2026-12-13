@@ -16,6 +16,8 @@ import "select2/dist/css/select2.css";
 import { getYYYYMMDD } from "../auto_bio/dateUtils";
 import { shouldInitializeFeature, getFeatureOptions, checkIfFeatureEnabled } from "../../core/options/options_storage";
 import { TargetTable } from "../surname_table/surname_table";
+import { matchesFamilyFilter } from "../category_tables/family_counts";
+import { matchesYearFilter } from "../category_tables/year_filter";
 
 /* ========================================================================= */
 /*  1. Filters: add text inputs under every header                            */
@@ -43,6 +45,8 @@ function addFiltersToWikitables(single = null) {
 
     headerRow.querySelectorAll("th").forEach((th) => {
       const cell = document.createElement("th");
+      // Lets CSS hide a filter box along with its column (e.g. Created/Edited outside Wide Table).
+      if (th.id) cell.classList.add("filter-for-" + th.id);
       const txt = th.textContent.trim();
       if (th.classList.contains("profile-note")) {
         const $sel = $("<select id='wbeNotesFilter' title=''></select>");
@@ -64,6 +68,12 @@ function addFiltersToWikitables(single = null) {
         const input = document.createElement("input");
         input.type = "text";
         input.className = "filter-input";
+        // Family-count and year columns (Category Table) use their own filter syntax.
+        ["famCount", "yearFilter", "numFilter"].forEach((type) => {
+          if (th.classList.contains(type)) cell.classList.add(type);
+        });
+        if (th.dataset.filterPlaceholder) input.placeholder = th.dataset.filterPlaceholder;
+        if (th.dataset.filterTitle) input.title = th.dataset.filterTitle;
         cell.appendChild(input);
       }
       filterRow.appendChild(cell);
@@ -125,7 +135,11 @@ function addFiltersToWikitables(single = null) {
           const txt = input.value.trim().toLowerCase();
           const cellTxt = row.children[colIdx]?.textContent.toLowerCase() || "";
 
-          if (txt.startsWith(">")) {
+          if (cell.classList.contains("famCount") || cell.classList.contains("numFilter")) {
+            if (!matchesFamilyFilter(cellTxt, txt)) show = false;
+          } else if (cell.classList.contains("yearFilter")) {
+            if (!matchesYearFilter(cellTxt, txt)) show = false;
+          } else if (txt.startsWith(">")) {
             const n = parseFloat(txt.slice(1).replace(/-/g, ""));
             if (!isNaN(n) && parseFloat(cellTxt) <= n) show = false;
           } else if (txt.startsWith("<")) {
