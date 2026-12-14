@@ -277,10 +277,31 @@ export async function getAvailableCountries(force = false) {
 // The language code of a record that gives a place's own (untranslated) name.
 const NEUTRAL_LANGUAGE = "00";
 
+// WikiTree's language select uses a few legacy ISO 639-1 codes; map them to the codes used in the datasets.
+const WIKITREE_LANGUAGE_ALIASES = {
+  iw: "he", // Hebrew
+  in: "id", // Indonesian
+};
+
+// Normalise a WikiTree language code (e.g. "mk", "iw") to the base code used in the datasets (e.g. "mk", "he").
+export function toDatasetLanguage(language) {
+  const code = (language || "").trim().toLowerCase();
+  return WIKITREE_LANGUAGE_ALIASES[code] || code;
+}
+
+// True if a record's language (e.g. "mk", "mk-latn", "mk-cyrl", "sr-cyrl") belongs to the requested base language
+// (e.g. "mk"). WikiTree only offers base languages, while the datasets can hold script variants (BCP 47 style
+// "<lang>-<script>"), so every script variant of the chosen language counts as a match.
+export function languageMatches(recordLanguage, language) {
+  if (!recordLanguage || !language) return false;
+  const l = recordLanguage.toLowerCase();
+  return l === language || l.startsWith(language + "-");
+}
+
 // Drop the language-neutral records of places (and periods) for which there is also a record in the given language.
 function preferLanguage(items, language) {
   const placeKey = (item) => [item.o, item.c, item.s, item.e].join("\u0000");
-  const translated = new Set(items.filter((item) => item.l === language).map(placeKey));
+  const translated = new Set(items.filter((item) => languageMatches(item.l, language)).map(placeKey));
   return items.filter((item) => item.l !== NEUTRAL_LANGUAGE || !translated.has(placeKey(item)));
 }
 
@@ -302,11 +323,13 @@ function prefixRange(prefix) {
 //    dt: 1/0 (is/is not valid for requested date)
 //  }
 //
-// If language (an ISO 639-1 code, e.g. "fr") is given, only records in that language are returned, plus the
+// If language (WikiTree's ISO 639-1 code, e.g. "fr") is given, only records in that language (including its script
+// variants, e.g. "mk-latn" and "mk-cyrl" for "mk") are returned, plus the
 // language-neutral records (l: "00", the place's own name) of places/periods that have no record in that language.
 export async function searchLocations({ startsWith, date, countries, allDates, language }) {
   const db = await openDB();
   try {
+    language = toDatasetLanguage(language);
     const lower = normalise(startsWith);
     const range = prefixRange(lower);
 
@@ -348,7 +371,7 @@ export async function searchLocations({ startsWith, date, countries, allDates, l
             match = false;
           }
 
-          if (match && language && item.l && item.l !== language && item.l !== NEUTRAL_LANGUAGE) {
+          if (match && language && item.l && item.l !== NEUTRAL_LANGUAGE && !languageMatches(item.l, language)) {
             match = false;
           }
 
