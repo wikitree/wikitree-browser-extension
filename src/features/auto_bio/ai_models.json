@@ -71,20 +71,20 @@
   ],
   "perplexity": [
     {
-      "value": "sonar",
-      "text": "Sonar (Fast/Balanced)"
+      "value": "fast",
+      "text": "Fast (was Sonar / Sonar Pro)"
     },
     {
-      "value": "sonar-pro",
-      "text": "Sonar Pro (Deep Research)"
+      "value": "low",
+      "text": "Low effort (was Sonar Reasoning Pro)"
     },
     {
-      "value": "sonar-reasoning-pro",
-      "text": "Sonar Reasoning Pro (High Reasoning)"
+      "value": "medium",
+      "text": "Medium effort"
     },
     {
-      "value": "sonar-deep-research",
-      "text": "Sonar Deep Research (In-depth)"
+      "value": "high",
+      "text": "High effort (was Sonar Deep Research)"
     }
   ],
   "xai": [
