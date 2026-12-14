@@ -17,7 +17,7 @@ export const SHARED_AI_DEFAULT_MODELS = {
   openai: "gpt-5.6-terra",
   gemini: "gemini-3.5-flash",
   claude: "claude-sonnet-5",
-  perplexity: "sonar",
+  perplexity: "fast",
   xai: "grok-4.3",
   ollama: "gemma4:e4b",
   ollamaCloud: "gpt-oss:120b",

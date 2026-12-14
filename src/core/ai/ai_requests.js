@@ -280,7 +280,7 @@ const AI_PROVIDERS = {
   openai: { call: (...args) => callOpenAI(...args), defaultModel: "gpt-5.6-terra" },
   gemini: { call: (...args) => callGemini(...args), defaultModel: "gemini-3.5-flash" },
   claude: { call: (...args) => callClaude(...args), defaultModel: "claude-sonnet-5" },
-  perplexity: { call: (...args) => callPerplexity(...args), defaultModel: "sonar" },
+  perplexity: { call: (...args) => callPerplexity(...args), defaultModel: "fast" },
   xai: { call: (...args) => callXAI(...args), defaultModel: "grok-4.3" },
   ollama: { call: (...args) => callOllama(...args), defaultModel: "gpt-oss:120b" },
 };
@@ -451,20 +451,36 @@ async function callClaude(apiKey, model, system, userPrompt) {
   return text;
 }
 
+// Perplexity (2026-12-14): Sonar on /chat/completions is gone ("Sonar is now the Agent API", 403
+// chat_completions_not_available, reported on G2G). The Agent API (docs.perplexity.ai/docs/agent-api)
+// takes an effort level or a provider/model id, never the old sonar names (those 400), so members'
+// saved sonar choices are mapped to the effort levels Perplexity's migration table gives.
+const PERPLEXITY_SONAR_EFFORT = {
+  sonar: "fast",
+  "sonar-pro": "fast",
+  "sonar-reasoning": "low",
+  "sonar-reasoning-pro": "low",
+  "sonar-deep-research": "high",
+};
+const PERPLEXITY_EFFORTS = ["fast", "low", "medium", "high", "xhigh"];
+
+function perplexityModelFields(model) {
+  const chosen = PERPLEXITY_SONAR_EFFORT[model] || model || "fast";
+  if (PERPLEXITY_EFFORTS.includes(chosen)) return { effort: chosen };
+  return { model: chosen };
+}
+
 async function callPerplexity(apiKey, model, system, userPrompt) {
-  const response = await aiFetch("https://api.perplexity.ai/chat/completions", {
+  const response = await aiFetch("https://api.perplexity.ai/v1/responses", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${apiKey}`,
     },
     body: JSON.stringify({
-      model: model,
-      messages: [
-        { role: "system", content: system },
-        { role: "user", content: userPrompt },
-      ],
-      temperature: 0.2,
+      ...perplexityModelFields(model),
+      instructions: system,
+      input: userPrompt,
     }),
   });
 
@@ -474,7 +490,14 @@ async function callPerplexity(apiKey, model, system, userPrompt) {
   }
 
   const data = await response.json();
-  return data.choices?.[0]?.message?.content || "";
+  if (typeof data.output_text === "string" && data.output_text) return data.output_text;
+  // The raw reply: output[] has a search_results item and a message item whose content holds output_text parts.
+  return (data.output || [])
+    .filter((item) => item.type === "message")
+    .flatMap((item) => item.content || [])
+    .filter((part) => part.type === "output_text" && part.text)
+    .map((part) => part.text)
+    .join("");
 }
 
 // Ollama (2026-10-16, docs.ollama.com/api): with a key, Ollama Cloud; with "ollama-local"
