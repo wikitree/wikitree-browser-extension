@@ -924,7 +924,7 @@ async function openLocationDialog(popupEl, event) {
   }
 
   renderTable(manifest, localDatasets, tbody);
-  statusEl.textContent = "Select countries to load, update or remove.";
+  statusEl.textContent = "Select countries to load, update or remove. (Hover over abbreviation for more details.)";
 }
 
 function openCountryFilterDialog(popupEl, event) {
@@ -1489,8 +1489,7 @@ async function fetchOrFilterSuggestions(entry, date, countries) {
   // Check if the current entry starts with the last cached entry to decide on filtering or fetching
   const entryLow = normalise(entry);
   const language = getPersonLanguage();
-  const dateAndCountrySame =
-    lastDate == date && arraysEqual(lastCountries, countries) && lastLanguage == language;
+  const dateAndCountrySame = lastDate == date && arraysEqual(lastCountries, countries) && lastLanguage == language;
   if (!forceUpdate && dateAndCountrySame && lastEntry && entryLow.startsWith(lastEntry) && entry.length > 3) {
     // The new text typed by the user starts with the same characters they typed before, and the date and country
     // did not change, so we do not have to fetch new paths from the DB, just filter the ones we fetched previously.
