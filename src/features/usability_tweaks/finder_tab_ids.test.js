@@ -23,14 +23,14 @@ beforeAll(carryIdsBetweenFinderTabs);
 test("carries the IDs from Find Connection to Find Relationship", () => {
   setPage("person1Name", "Dew-650", "person2Name", " West-424 ");
   expect(hrefAfterPress("relationship")).toBe(
-    "/index.php?title=Special:Relationship&person1_name=Dew-650&person2_name=West-424"
+    "/index.php?title=Special:Relationship&action=calculate&person1_name=Dew-650&person2_name=West-424"
   );
 });
 
 test("carries the IDs from Find Relationship to Find Connection", () => {
   setPage("person1_name", "Dew-650", "person2_name", "West-424");
   expect(hrefAfterPress("connection")).toBe(
-    "/index.php?title=Special:Connection&person1Name=Dew-650&person2Name=West-424"
+    "/index.php?title=Special:Connection&action=connect&person1Name=Dew-650&person2Name=West-424"
   );
 });
 
@@ -51,7 +51,7 @@ test("leaves the other tabs, and pages without the inputs, alone", () => {
   expect(hrefAfterPress("relationship")).toBe("/wiki/Special:Relationship");
 });
 
-test("updates the Relationship Finder link in the form, which also runs the search", () => {
+test("updates the Relationship Finder link in the form", () => {
   document.body.innerHTML = `${tabs}<form><input id="person1Name"><input id="person2Name">
     (also see <a id="alsoSee" href="/wiki/Special:Relationship">Relationship Finder</a>)</form>
     <form><a id="unrelated" href="/wiki/Special:Relationship">Elsewhere</a></form>`;

@@ -201,7 +201,7 @@ const usabilityTweaks = {
           id: "carryIdsBetweenFinderTabs",
           type: OptionType.CHECKBOX,
           label: "Keep the two WikiTree IDs when switching between Find Connection and Find Relationship.",
-          defaultValue: false,
+          defaultValue: true,
         },
       ],
     },

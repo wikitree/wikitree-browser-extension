@@ -20,8 +20,7 @@ function updateFinderTabLink(event) {
   const to = FINDERS.find((finder) => finder.title === title);
   const from = FINDERS.find((finder) => finder !== to);
   const input = to && document.getElementById(from.ids[0]);
-  const isTab = Boolean(link.closest(".nav-tabs"));
-  if (!input || (!isTab && !link.closest("form").contains(input))) {
+  if (!input || (!link.closest(".nav-tabs") && !link.closest("form").contains(input))) {
     return;
   }
 
@@ -29,8 +28,8 @@ function updateFinderTabLink(event) {
     .map((id, i) => [to.ids[i], document.getElementById(id)?.value.trim()])
     .filter(([, value]) => value);
   const params = ids.map(([name, value]) => `&${name}=${encodeURIComponent(value)}`).join("");
-  // WikiTree's own version of the link in the form runs the search, so keep that. The tabs only fill in the boxes.
-  const action = !isTab && ids.length === 2 ? `&action=${to.action}` : "";
+  // With both IDs, run the search. With one, just fill in the box.
+  const action = ids.length === 2 ? `&action=${to.action}` : "";
   // The parameters only work with index.php; /wiki/Special:... ignores them.
   link.setAttribute("href", params ? `/index.php?title=${to.title}${action}${params}` : `/wiki/${to.title}`);
 }
