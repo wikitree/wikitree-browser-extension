@@ -193,6 +193,19 @@ const usabilityTweaks = {
       ],
     },
     {
+      id: "connectionRelationshipFinder",
+      type: OptionType.GROUP,
+      label: "Connection Finder / Relationship Finder",
+      options: [
+        {
+          id: "carryIdsBetweenFinderTabs",
+          type: OptionType.CHECKBOX,
+          label: "Keep the two WikiTree IDs when switching between Find Connection and Find Relationship.",
+          defaultValue: false,
+        },
+      ],
+    },
+    {
       id: "navHomePage",
       type: OptionType.GROUP,
       label: "Navigation Home Page",

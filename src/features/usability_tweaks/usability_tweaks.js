@@ -21,6 +21,7 @@ import { shouldInitializeFeature, getFeatureOptions } from "../../core/options/o
 import { getUserWtId, getUserNumId, profilePerson } from "../../core/common";
 import "../../core/common.css";
 import { addLoginButton } from "../../core/loginButton";
+import { carryIdsBetweenFinderTabs } from "./finder_tab_ids";
 //import draggable from "jquery-ui/ui/widgets/draggable";
 
 const WBE_API_LOGIN_BUTTON_APP_ID = "WBE_api_login_button";
@@ -1365,6 +1366,10 @@ shouldInitializeFeature("usabilityTweaks").then((result) => {
         if (h1 != null && h1.innerText != null && h1.innerText.length > 0) {
           document.title = h1.innerText.trim();
         }
+      }
+
+      if (options.carryIdsBetweenFinderTabs) {
+        carryIdsBetweenFinderTabs();
       }
 
       // Open Add/Remove/Replace links in the same tab
