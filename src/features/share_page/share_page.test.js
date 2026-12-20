@@ -486,6 +486,50 @@ describe("Share Page dialog", () => {
     expect($(".wbe-share-button").length).toBe(0);
   });
 
+  describe("a profile page that shows its privacy level", () => {
+    const withPrivacy = (level, html = PROFILE_HTML) =>
+      `<div class="page--title"><span class="privacy privacy--lg privacy--${level}"></span></div>${html}`;
+    const LIVING_HTML = PROFILE_HTML.replace(/<div id="Death"[\s\S]*?<\/div>/, "");
+    const DEATH_UNKNOWN_HTML = PROFILE_HTML.replace(
+      /<div id="Death"[\s\S]*?<\/div>/,
+      `<div id="Death" class="VITALS">Died [death date?] [place of death?]</div>`
+    );
+
+    test.each([50, 60])("level %i with a death gets the button without asking the API on load", async (level) => {
+      await loadFeature("/wiki/Robinson-27274", withPrivacy(level));
+      expect(global.mockGetProfile).not.toHaveBeenCalled();
+      expect($(".wbe-share-button").length).toBe(1);
+    });
+
+    test("a Died line with no date counts as a death", async () => {
+      await loadFeature("/wiki/Robinson-27274", withPrivacy(60, DEATH_UNKNOWN_HTML));
+      expect(global.mockGetProfile).not.toHaveBeenCalled();
+      expect($(".wbe-share-button").length).toBe(1);
+    });
+
+    test.each([10, 20, 35, 40])("level %i gets no button, without asking the API", async (level) => {
+      await loadFeature("/wiki/Robinson-27274", withPrivacy(level));
+      expect(global.mockGetProfile).not.toHaveBeenCalled();
+      expect($(".wbe-share-button").length).toBe(0);
+    });
+
+    test("with no Died line, the API decides", async () => {
+      global.mockGetProfile = jest.fn(() => Promise.resolve([{ Privacy: 60, IsLiving: 1 }, 0, "page"]));
+      await loadFeature("/wiki/Robinson-27274", withPrivacy(60, LIVING_HTML));
+      expect(global.mockGetProfile).toHaveBeenCalledTimes(1);
+      expect($(".wbe-share-button").length).toBe(0);
+    });
+
+    test("the click still asks the API, and refuses if it says no", async () => {
+      await loadFeature("/wiki/Robinson-27274", withPrivacy(60));
+      global.mockGetProfile = jest.fn(() => Promise.resolve([{ Privacy: 20, IsLiving: 0 }, 0, "page"]));
+      await clickShare();
+      expect(global.mockGetProfile).toHaveBeenCalledWith("sharePage", "Robinson-27274", NAME_FIELDS);
+      expect($(".wbe-share-denied").text()).toBe("Only Public and Open pages can be shared.");
+      expect($("#wbeShareText").length).toBe(0);
+    });
+  });
+
   test("category pages are not checked, and the card summary uses the counts", async () => {
     await loadFeature(
       "/wiki/Category:Andersonia,_California",

@@ -483,6 +483,21 @@ export function isShareablePrivacy(profile) {
   return !!profile && Number(profile.IsLiving) !== 1 && Number(profile.Privacy) >= 50;
 }
 
+/**
+ * Whether a profile page can be shared, judged from what the page shows, so that loading it needs no request:
+ * true when it is Public or Open (privacy level 50 or more) and the person has died (the page has a "Died" line,
+ * even one with no date). False below Public. Undefined when the page can't settle it (no privacy level, or no
+ * "Died" line, which may just be missing), so the API is asked. The click asks the API again either way.
+ * @param {number} privacy - The privacy level shown on the page, NaN if none.
+ * @param {boolean} showsDeath - Whether the page has a "Died" line.
+ * @returns {boolean|undefined}
+ */
+export function shareableFromPage(privacy, showsDeath) {
+  if (!Number.isFinite(privacy)) return undefined;
+  if (privacy < 50) return false;
+  return showsDeath ? true : undefined;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Tree Apps views
 // ---------------------------------------------------------------------------------------------

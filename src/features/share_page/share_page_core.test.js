@@ -19,6 +19,7 @@ import {
   isNameSafe,
   safeRelativeIds,
   isShareablePrivacy,
+  shareableFromPage,
   leadSummary,
   lifeSummary,
   ordinal,
@@ -303,6 +304,25 @@ describe("profileKeyFor", () => {
     ["help", "/wiki/Help:Projects", "", ""],
   ])("%s %s %s gives %j", (kind, path, hash, key) => {
     expect(profileKeyFor(kind, path, hash)).toBe(key);
+  });
+});
+
+describe("shareableFromPage", () => {
+  test("Public and Open profiles of people who have died are shareable", () => {
+    expect(shareableFromPage(50, true)).toBe(true);
+    expect(shareableFromPage(60, true)).toBe(true);
+  });
+
+  test("below Public is never shareable, living or not", () => {
+    [10, 20, 30, 35, 40].forEach((level) => {
+      expect(shareableFromPage(level, true)).toBe(false);
+      expect(shareableFromPage(level, false)).toBe(false);
+    });
+  });
+
+  test("leaves it to the API when the page has no privacy level or no Died line", () => {
+    expect(shareableFromPage(NaN, true)).toBeUndefined();
+    expect(shareableFromPage(60, false)).toBeUndefined();
   });
 });
 

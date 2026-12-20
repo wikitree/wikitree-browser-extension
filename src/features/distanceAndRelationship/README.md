@@ -88,6 +88,16 @@ This feature shows the distance (degrees) and relationship between the logged-in
   - `–` (`distance-none`): no connection found (unconnected or private profile, or no path).
   - `?°` (`distance-failed`): WikiTree didn't answer.
   - Both of the last two can be clicked to try again. The tooltip and `aria-label` say what each means.
+- No badge at all when no connection is possible (`showPlaceholderBadgeIfConnectable`): a member connected to the main
+  tree can't be connected to a profile that isn't, and the other way round. Two unconnected profiles may be on the
+  same separate branch, so they do get a `?°`.
+  - The profile: `isPageProfileConnected` reads the page. Connected profiles list featured connections ("… degrees
+    from George Washington"); unconnected ones don't (the same check as Connector Image). No request.
+  - The member: kept in `localStorage` as `wbeDistRelUserConnected:<WT ID>` = `{ connected, checkedAt }`. Recorded
+    as connected for free when a distance to a connected profile is shown, or their own profile shows featured
+    connections. Otherwise `getProfile(user, "Connected")` is asked: once for a connected member, at most daily for
+    an unconnected one (`UNCONNECTED_RECHECK_MS`), so that we notice when they connect. If it can't say, the badge is
+    offered.
 - A refresh click that finds no distance also ends on `–` or `?°`, rather than leaving no badge.
 - Shows relationship box (`Your cousin`, `Your daughter`, etc.) and common ancestor lines when available.
 - Common ancestor lines are grouped by couple (`sortCommonAncestorsByCouple`): ancestors the same number of steps
