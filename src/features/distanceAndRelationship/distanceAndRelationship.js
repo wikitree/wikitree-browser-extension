@@ -86,7 +86,10 @@ export function initDistanceAndRelationshipDBs(onDistanceSuccess, onRelationship
 }
 
 const WBE_DIST_REL_APP_ID = "WBE_distance_and_relationship";
-const DIST_REL_REFRESH_INTERVAL_MS = 12 * 60 * 60 * 1000;
+// These lookups run by themselves on every profile visit and are among the heaviest calls on the API
+// server. When it's overloaded, retrying would triple them; a failed lookup is tried again on a later
+// visit instead (see FAILED_RETRY_MS).
+WikiTreeAPI.disableRetriesFor(WBE_DIST_REL_APP_ID);
 const EN_DASH = "\u2013";
 
 function initDb(dbName, dbVersion, storeName, oldStoreName, onSuccess) {
@@ -201,10 +204,55 @@ shouldInitializeFeature("distanceAndRelationship").then(async (result) => {
 // parallel cache callbacks (distance and relationship) don't start duplicate fetches.
 let relationshipFlowStarted = false;
 
+// The profile's "Last modified" date (YYYY-MM-DD), read from the page so that it costs no request.
+function getProfileModifiedDate() {
+  const date =
+    document.querySelector('meta[itemprop="dateModified"]')?.getAttribute("content") ||
+    document.querySelector("#Edits time[datetime]")?.getAttribute("datetime") ||
+    "";
+  return /^\d{4}-\d{2}-\d{2}/.test(date) ? date.slice(0, 10) : "";
+}
+
+// Records made before profileModified was saved have only the time of the lookup, and the oldest
+// not even that; updatedAt was added at the end of February 2026.
+const OLDEST_UPDATED_AT = Date.UTC(2026, 1, 28);
+
+// True when the profile has been edited since the cached result was looked up.
+function isProfileChangedSince(record) {
+  const modified = getProfileModifiedDate();
+  if (!modified) return false;
+  const known =
+    record.profileModified || new Date(Number(record.updatedAt) || OLDEST_UPDATED_AT).toISOString().slice(0, 10);
+  return modified > known;
+}
+
+// How long to wait before repeating a lookup that gave nothing to show. "No result" is for an
+// unconnected or private profile, or no path; it isn't for good, as the profile can become connected
+// through someone else. "Failed" is for a server error, so that a struggling server isn't asked again
+// on every visit.
+const NO_RESULT_RETRY_MS = 24 * 60 * 60 * 1000;
+const FAILED_RETRY_MS = 60 * 60 * 1000;
+
+// True while we should leave a lookup alone. Editing the profile ends the wait.
+function isWaitingToRetry(record) {
+  return Number(record?.retryAfter) > Date.now() && record.triedModified === getProfileModifiedDate();
+}
+
+// Note on the record when to try again, keeping any result already saved there.
+function saveRetryTime(initStoreDB, storeName, userID, profileID, failed) {
+  if (isTestAsActive()) return;
+  mergeIntoRecord(initStoreDB, storeName, userID, profileID, () => ({
+    triedModified: getProfileModifiedDate(),
+    retryAfter: Date.now() + (failed ? FAILED_RETRY_MS : NO_RESULT_RETRY_MS),
+  }));
+}
+
 function onRelationsSuccess(event, profileID, userID) {
   const db = event.target.result;
   getDistRelCacheRecord(db, RELATIONSHIP_STORE_NAME, profileID, userID, (relationRecord) => {
-    if (relationRecord != undefined) {
+    // A record with no relationship field only holds the distance; "" means "looked up, none found".
+    const isCached = relationRecord?.relationship != undefined;
+    if (isCached) {
       if ($(".yourRelationshipText").length < 2) {
         const sortedAncestors = sortCommonAncestorsByCouple(relationRecord.commonAncestors);
         addRelationshipText(
@@ -213,28 +261,39 @@ function onRelationsSuccess(event, profileID, userID) {
           relationRecord.bloodRelationship
         );
       }
-    } else {
+    }
+    if ((!isCached || isProfileChangedSince(relationRecord)) && !isWaitingToRetry(relationRecord)) {
       // A distance record can exist without a relationship record (e.g. after a failed
-      // or interrupted write), and the distance path never refetches while its cache is
-      // fresh - so the relationship (text, and the record the ancestor badges rely on)
-      // would stay missing until the distance cache goes stale. Fetch it directly,
+      // or interrupted write), and the distance path never refetches a cached
+      // distance - so the relationship (text, and the record the ancestor badges rely on)
+      // would stay missing until the member clicks to refresh. Fetch it directly,
       // after a short delay so a full init started by the distance path wins.
       setTimeout(() => {
         if (!relationshipFlowStarted) {
-          console.log("[WBE dist-rel] no cached relationship record; fetching relationship directly");
-          doRelationshipText(userID, profileID);
+          console.log("[WBE dist-rel] relationship record missing or out of date; fetching relationship directly");
+          doRelationshipText(userID, profileID, relationRecord?.source === "legacy" ? "legacy" : "api");
         }
       }, 500);
     }
   });
 }
 
-// Do it
+// A profile the member hasn't looked up shows a "?°" badge, and is only looked up when they click it:
+// these are among the heaviest queries on the API server, and this feature is on by default.
+// A cached distance is used until the profile is edited or the member clicks to refresh it. Don't
+// refresh it just because it is old.
 function onDistancesSuccess(event, profileID, userID) {
   const db = event.target.result;
   getDistRelCacheRecord(db, CONNECTION_STORE_NAME, profileID, userID, (distanceRecord) => {
-    if (distanceRecord == undefined || distanceRecord?.distance < 0) {
-      initDistanceAndRelationship(userID, profileID);
+    const isWaiting = isWaitingToRetry(distanceRecord);
+    if (isWaiting) {
+      // Stop the relationship callback from starting a lookup of its own.
+      relationshipFlowStarted = true;
+    }
+    if (!(distanceRecord?.distance > 0)) {
+      // Nothing to look up until the member asks. This also stops the relationship callback.
+      relationshipFlowStarted = true;
+      showPlaceholderBadge("unknown", userID, profileID);
     } else {
       const profileName = profilePerson.FirstName;
       $("#person h1").append(
@@ -244,9 +303,10 @@ function onDistancesSuccess(event, profileID, userID) {
       );
       attachDistanceHandlers(userID, profileID);
 
-      if (isCacheRefreshDue(distanceRecord)) {
-        console.log("Distance/relationship cache is stale, refreshing in background");
-        initDistanceAndRelationship(userID, profileID, false, false);
+      if (isProfileChangedSince(distanceRecord) && !isWaiting) {
+        console.log("[WBE dist-rel] profile edited since the cached lookup; refreshing in background");
+        // A result the member got by clicking came from the legacy endpoint; refresh it the same way.
+        initDistanceAndRelationship(userID, profileID, distanceRecord.source === "legacy", false);
       }
     }
   });
@@ -281,7 +341,8 @@ function getDistRelCacheRecord(db, storeName, profileID, userID, onRecord) {
     cursorReq.onsuccess = (event) => {
       const cursor = event.target.result;
       if (!cursor) {
-        onRecord(latestSameUserMatch || latestAnyUserMatch);
+        // Another member's record is only a stand-in while we don't know who the user is.
+        onRecord(latestSameUserMatch || (userIdNorm ? undefined : latestAnyUserMatch));
         return;
       }
 
@@ -953,23 +1014,14 @@ async function augmentWithOtherParentCommonAncestor(userID, profileID, data, pat
   return nextAncestors;
 }
 
-function isCacheRefreshDue(cacheRecord) {
-  // Never silently overwrite a result that was obtained via the legacy endpoint;
-  // the user explicitly chose that result with a manual refresh.
-  if (cacheRecord?.source === "legacy") return false;
-  const updatedAt = Number(cacheRecord?.updatedAt || 0);
-  if (!Number.isFinite(updatedAt) || updatedAt <= 0) {
-    return true;
-  }
-  return Date.now() - updatedAt >= DIST_REL_REFRESH_INTERVAL_MS;
-}
-
 function attachDistanceHandlers(userID, profileID) {
   $(".distanceFromYou")
     .off("mouseenter.distRel mouseleave.distRel click.distRel")
     .on("mouseenter.distRel", function () {
       const offset = $(this).offset();
-      const tooltip = $('<div id="distanceFromYouTooltip">Click to refresh</div>').css({
+      const tooltip = $('<div id="distanceFromYouTooltip"></div>')
+        .text($(this).data("tip") || "Click to refresh")
+        .css({
         top: offset.top + $(this).outerHeight() + 5,
         left: offset.left,
         position: "absolute",
@@ -982,10 +1034,48 @@ function attachDistanceHandlers(userID, profileID) {
     .on("click.distRel", function (e) {
       e.preventDefault();
       $("#distanceFromYouTooltip").remove();
-      $(this).fadeOut("slow").remove();
       $(".yourRelationshipText").fadeOut("slow").remove();
-      initDistanceAndRelationship(userID, profileID, true);
+      showPlaceholderBadge("loading", userID, profileID);
+      initDistanceAndRelationship(userID, profileID, true, false);
     });
+}
+
+// The badge shown in place of a distance: "unknown" (not looked up yet; click to look up), "loading",
+// "none" (no connection found) or "failed" (WikiTree didn't answer). The last two can be clicked to try
+// again. A lookup that finds a distance replaces it with the usual badge.
+function showPlaceholderBadge(state, userID, profileID) {
+  const name = profilePerson?.FirstName || "this person";
+  const badges = {
+    unknown: ["?°", `Click to see how you're connected to ${name}`],
+    loading: ["…", "Looking up…"],
+    none: ["–", `No connection found between you and ${name}. Click to try again.`],
+    failed: ["?°", "WikiTree didn't answer. Click to try again."],
+  };
+  const [text, tip] = badges[state];
+  $("#distanceFromYouTooltip").remove();
+  $(".distanceFromYou").remove();
+  const badge = $("<span class='distanceFromYou distancePlaceholder' role='button'></span>")
+    .addClass(`distance-${state}`)
+    .text(text)
+    .attr("aria-label", tip)
+    .data("tip", tip);
+  $("#person h1").append(badge);
+  if (state === "loading") return;
+  badge.attr("tabindex", "0");
+  attachDistanceHandlers(userID, profileID);
+  badge.off("click.distRel keydown.distRel").on("click.distRel keydown.distRel", function (e) {
+    if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
+    e.preventDefault();
+    showPlaceholderBadge("loading", userID, profileID);
+    initDistanceAndRelationship(userID, profileID, false, false);
+  });
+}
+
+// A lookup the member started by clicking found no distance: say so on the badge. A background
+// refresh, which leaves the cached distance on show, changes nothing.
+function showLookupEnded(failed) {
+  if (!$(".distanceFromYou.distance-loading").length) return;
+  showPlaceholderBadge(failed ? "failed" : "none", getEffectiveUserId(), profilePerson?.Name);
 }
 
 function doRelationshipText(userID, profileID, source = "api") {
@@ -1016,6 +1106,7 @@ function doRelationshipText(userID, profileID, source = "api") {
       }
       let relationshipText = "";
       let commonAncestors = [];
+      let lookupFailed = false;
 
       if (data && Array.isArray(data.path) && data.path.length > 0) {
         // If path entries are present but the per-node pathType is missing for
@@ -1060,6 +1151,11 @@ function doRelationshipText(userID, profileID, source = "api") {
         );
         commonAncestors = sortCommonAncestorsByCouple(commonAncestors);
         addRelationshipText(relationshipText, cleanCommonAncestors(commonAncestors));
+      } else if (isApiNoRelationship(data)) {
+        // The API searched and found no blood relationship. Its search goes through private
+        // profiles too (it hides their names), so asking the main site again would only repeat the
+        // answer, for most profiles a member visits.
+        console.log("[WBE dist-rel] getConnections found no relationship; not asking the legacy endpoint");
       } else {
         console.log("[WBE dist-rel] No path from getConnections; invoking legacy fallback");
         try {
@@ -1115,6 +1211,7 @@ function doRelationshipText(userID, profileID, source = "api") {
                           userId: userID,
                           id: profileID,
                           distance: window.distance,
+                          profileModified: getProfileModifiedDate(),
                           updatedAt: Date.now(),
                         };
                         addToDBAndClose(connectionFinderDB, CONNECTION_STORE_NAME, obj);
@@ -1146,6 +1243,7 @@ function doRelationshipText(userID, profileID, source = "api") {
           }
         } catch (err) {
           console.log("[WBE dist-rel] legacy fallback error:", err);
+          lookupFailed = true;
         }
       }
 
@@ -1156,7 +1254,10 @@ function doRelationshipText(userID, profileID, source = "api") {
         addRelationshipText(relationshipText, []);
       }
 
-      if (!isTestAsActive()) {
+      // Cached records don't expire, so a failed lookup must not be saved as "no relationship".
+      if (lookupFailed) {
+        saveRetryTime(initRelationshipDB, RELATIONSHIP_STORE_NAME, userID, profileID, true);
+      } else if (!isTestAsActive()) {
         initRelationshipDB((event) => {
           const relationshipFinderDB = event.target.result;
           const obj = {
@@ -1168,6 +1269,7 @@ function doRelationshipText(userID, profileID, source = "api") {
             bloodRelationship: spouseLabel ? relationshipText : "",
             commonAncestors: cleanCommonAncestors(commonAncestors),
             source,
+            profileModified: getProfileModifiedDate(),
             updatedAt: Date.now(),
           };
           addToDBAndClose(relationshipFinderDB, RELATIONSHIP_STORE_NAME, obj);
@@ -1176,7 +1278,19 @@ function doRelationshipText(userID, profileID, source = "api") {
     })
     .catch((error) => {
       console.log("Error while retrieving relationship from getConnections", error);
+      saveRetryTime(initRelationshipDB, RELATIONSHIP_STORE_NAME, userID, profileID, true);
     });
+}
+
+// True only for the API's definite "no relationship". Any other empty answer, such as
+// "Profile for user2 not viewable.", still goes to the legacy endpoint, which uses the member's
+// main-site login and may see more.
+function isApiNoRelationship(data) {
+  return (
+    String(data?.status || "")
+      .trim()
+      .toLowerCase() === "no connection found." && !(Array.isArray(data?.path) && data.path.length > 0)
+  );
 }
 
 const reducePathLength = (len) => {
@@ -1184,7 +1298,7 @@ const reducePathLength = (len) => {
   return len;
 };
 
-async function addDistance(data, source = "api") {
+async function addDistance(data, source = "api", failed = false) {
   const profileID = profilePerson.Name;
   const userID = getEffectiveUserId();
 
@@ -1206,7 +1320,11 @@ async function addDistance(data, source = "api") {
       status: data?.status,
       pathLength: data?.pathLength,
       pathSize: Array.isArray(data?.path) ? data.path.length : null,
+      failed,
     });
+    saveRetryTime(initDistanceDB, CONNECTION_STORE_NAME, userID, profileID, failed);
+    // The relationship lookup may still estimate a distance from a legacy relationship; give it a moment.
+    setTimeout(() => showLookupEnded(failed), 3000);
     return;
   }
 
@@ -1231,24 +1349,20 @@ async function addDistance(data, source = "api") {
       id: profileID,
       distance: window.distance,
       source,
+      profileModified: getProfileModifiedDate(),
       updatedAt: Date.now(),
     };
     addToDBAndClose(connectionFinderDB, CONNECTION_STORE_NAME, obj);
   });
 
-  // Add distance data to RF DB here
-  initRelationshipDB((event) => {
-    const relationshipFinderDB = event.target.result;
-    const obj = {
-      theKey: distRelDbKeyFor(profileID, userID),
-      userId: userID,
-      id: profileID,
-      distance: window.distance,
-      source,
-      updatedAt: Date.now(),
-    };
-    addToDBAndClose(relationshipFinderDB, RELATIONSHIP_STORE_NAME, obj);
-  });
+  // Add the distance to the relationship record, keeping any relationship already saved there, and
+  // when it was looked up (the distance and relationship requests can finish in either order).
+  mergeIntoRecord(initRelationshipDB, RELATIONSHIP_STORE_NAME, userID, profileID, (existing) => ({
+    source,
+    updatedAt: Date.now(),
+    ...existing,
+    distance: window.distance,
+  }));
 }
 
 function storeProfileIfCreated() {
@@ -1309,12 +1423,14 @@ async function getDistance(source = "api") {
   };
 
   let data;
+  let failed = false;
   if (source !== "legacy") {
     try {
       data = await WikiTreeAPI.getConnections(WBE_DIST_REL_APP_ID, [id1, id2], "Id,Name,Gender", { relation: 0 });
       console.log("[WBE dist-rel] getConnections (relation=0) response:", data);
     } catch (error) {
       console.log("[WBE dist-rel] getConnections (relation=0) error; trying legacy getConnectionJSON", error);
+      failed = true;
     }
   }
 
@@ -1324,13 +1440,16 @@ async function getDistance(source = "api") {
       console.log("[WBE dist-rel] getConnectionJSON fallback response:", legacyData);
       if (hasUsablePath(legacyData)) {
         data = legacyData;
+      } else if (legacyData?.cfdown || legacyData?.error) {
+        failed = true; // the Connection Finder is down, which is not the same as "no path"
       }
     } catch (error) {
       console.log("[WBE dist-rel] getConnectionJSON fallback error:", error);
+      failed = true;
     }
   }
 
-  addDistance(data || {}, source);
+  addDistance(data || {}, source, failed);
 }
 
 export function ordinal(i) {
@@ -1468,10 +1587,15 @@ function initDistanceAndRelationship(userID, profileID, clicked = false, clearEx
         if (person.Privacy > 29 && person.Connected == 1) {
           getDistance();
           doRelationshipText(userID, profileID);
+        } else {
+          saveRetryTime(initDistanceDB, CONNECTION_STORE_NAME, userID, profileID, false);
+          showLookupEnded(false);
         }
       })
       .catch((error) => {
         console.log(error);
+        saveRetryTime(initDistanceDB, CONNECTION_STORE_NAME, userID, profileID, true);
+        showLookupEnded(true);
       });
   }
 }
@@ -1481,4 +1605,26 @@ function addToDBAndClose(db, objStore, obj) {
   putRequest.onsuccess = () => {
     db.close();
   };
+}
+
+// Update part of a cached record in one transaction, so that it can't undo another write.
+// getFields is given the existing record (if any) and returns the fields to set.
+function mergeIntoRecord(initStoreDB, storeName, userID, profileID, getFields) {
+  initStoreDB((event) => {
+    const db = event.target.result;
+    const theKey = distRelDbKeyFor(profileID, userID);
+    const objectStore = db.transaction(storeName, "readwrite").objectStore(storeName);
+    const getRequest = objectStore.get(theKey);
+    getRequest.onsuccess = () => {
+      const existing = getRequest.result;
+      const putRequest = objectStore.put({
+        ...existing,
+        ...getFields(existing),
+        theKey,
+        userId: userID,
+        id: profileID,
+      });
+      putRequest.onsuccess = () => db.close();
+    };
+  });
 }
