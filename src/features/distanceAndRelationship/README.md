@@ -15,7 +15,11 @@ This feature shows the distance (degrees) and relationship between the logged-in
   - Only if either child is hidden (privacy) does it fall back to `getConnections(..., { relation: 2, ignoreIds: [firstMrcaId] })`, accepting the result only when the returned path matches the first path except at the MRCA node.
 
 2. **Fallback path (legacy endpoint)**
-   - If modern `getConnections` does not return a usable path (common with privacy limits), it calls:
+   - If modern `getConnections` answers `status: "No connection found."` with no path, that is trusted and the
+     relationship is cached as `""` (`isApiNoRelationship`). The API's search goes through private profiles too (it
+     returns them with no name), so the legacy endpoint would only repeat the answer. This saves a main-site request
+     for most profiles a member visits.
+   - Any other answer with no usable path (e.g. `"Profile for user2 not viewable."`, an empty reply) calls:
      - `getRelationJSON("DistanceAndRelationship_Relationship", userID, profileID)`.
 
 - The legacy HTML parsing lives in `legacyRelationshipParser.js` (`deriveRelationshipFromLegacyDoc`), which is pure
@@ -55,11 +59,36 @@ This feature shows the distance (degrees) and relationship between the logged-in
 - Distance cache: IndexedDB `ConnectionFinderWTE` / `distance2`.
 - Relationship cache: IndexedDB `RelationshipFinderWTE` / `relationship2`.
 - Cache key: `distRelDbKeyFor(profileID, userID)`.
-- TTL refresh: `DIST_REL_REFRESH_INTERVAL_MS` (12 hours), with manual refresh on click.
+- A profile with no cached distance is not looked up automatically: it shows a `?°` badge, and is looked up when the
+  member clicks it (see UI behavior). These are among the heaviest queries on the API server, and the feature is on
+  by default.
+- Cached results do not expire with age, to keep load off the API server. They are fetched again only when:
+  - the profile's "Last modified" date (read from the page, so no request) is later than the one saved with the result
+    (`profileModified`), or
+  - the member clicks the distance or relationship.
+- Changes to other people along the path don't alter that date, so they only show up after a click. The date has no
+  time, so a second edit on the same day isn't noticed either.
+- A successful lookup that found no relationship is cached as `""`.
+- When a background lookup (an edited profile, or a missing relationship record) gives nothing to show, it is not
+  repeated on every visit. `retryAfter` on the record says when to try again:
+  - 24 hours for an unconnected or private profile, or no path (`NO_RESULT_RETRY_MS`),
+  - 1 hour after a server error (`FAILED_RETRY_MS`). Any older result is kept and shown meanwhile.
+  - Editing the profile ends the wait (`triedModified` holds its "Last modified" date at the time).
+- The feature's API calls (appId `WBE_distance_and_relationship`) are not retried by `postToAPI` when the server
+  answers 429/5xx (`WikiTreeAPI.disableRetriesFor`), so an overloaded server gets one request, not three. The
+  1-hour wait above takes over.
 
 ## UI behavior
 
 - Shows distance badge (e.g. `1°`) near the profile heading.
+- With no cached distance, it shows a placeholder badge instead (`showPlaceholderBadge`, class `distancePlaceholder`):
+  the same circle, grey with a dashed border, turning green on hover or keyboard focus.
+  - `?°` (`distance-unknown`): not looked up yet. Click, or Enter/Space, to look up the distance and relationship.
+  - `…` (`distance-loading`, pulsing): looking up. Replaced by the usual badge when a distance is found.
+  - `–` (`distance-none`): no connection found (unconnected or private profile, or no path).
+  - `?°` (`distance-failed`): WikiTree didn't answer.
+  - Both of the last two can be clicked to try again. The tooltip and `aria-label` say what each means.
+- A refresh click that finds no distance also ends on `–` or `?°`, rather than leaving no badge.
 - Shows relationship box (`Your cousin`, `Your daughter`, etc.) and common ancestor lines when available.
 - Common ancestor lines are grouped by couple (`sortCommonAncestorsByCouple`): ancestors the same number of steps
   from both people are kept next to each other, closest couple first, father before mother. The `More` button

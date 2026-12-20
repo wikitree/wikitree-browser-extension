@@ -6,6 +6,7 @@ registerFeature({
   id: "distanceAndRelationship",
   description:
     "Adds the distance (degrees) between you and the profile person and any relationship between you. " +
+    "For a profile you haven't looked up yet, click the ?° to see how you're connected. " +
     "Click the degree number or relationship text to update.",
   category: "Profile",
   creators: [{ name: "Ian Beacall", wikitreeid: "Beacall-6" }],

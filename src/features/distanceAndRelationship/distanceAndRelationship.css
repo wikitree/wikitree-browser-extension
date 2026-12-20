@@ -15,6 +15,40 @@
   position: relative;
   top: -0.4em;
 }
+/* In place of a distance: not looked up yet ("?°"), looking up ("…") or no connection found ("–"). */
+.distanceFromYou.distancePlaceholder {
+  border-style: dashed;
+  border-color: #9a9a9a;
+  color: #707070;
+  cursor: pointer;
+  opacity: 1;
+  transition: border-color 0.2s, color 0.2s;
+}
+.distanceFromYou.distancePlaceholder:hover,
+.distanceFromYou.distancePlaceholder:focus-visible {
+  border-style: solid;
+  border-color: forestgreen;
+  color: forestgreen;
+  outline: none;
+}
+.distanceFromYou.distance-loading {
+  cursor: progress;
+  animation: distanceFromYouPulse 1.2s ease-in-out infinite;
+}
+@keyframes distanceFromYouPulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .distanceFromYou.distance-loading {
+    animation: none;
+  }
+}
 #distanceFromYouTooltip {
   display: block;
   position: absolute;

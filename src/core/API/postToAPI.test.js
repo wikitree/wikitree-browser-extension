@@ -135,6 +135,17 @@ describe("WikiTreeAPI.postToAPI retries", () => {
     expect(global.fetch).toHaveBeenCalledTimes(1);
   });
 
+  it("does not retry an appId whose retries are disabled, with or without its WBE_ prefix", async () => {
+    global.fetch = jest.fn().mockResolvedValue(fakeResponse({ status: 503, ok: false, body: "" }));
+    WikiTreeAPI.disableRetriesFor("WBE_no_retry_test");
+
+    for (const appId of ["WBE_no_retry_test", "no_retry_test"]) {
+      const error = await WikiTreeAPI.postToAPI({ action: "getConnections", appId }).catch((e) => e);
+      expect(error.status).toBe(503);
+    }
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+
   it("does not retry an abort", async () => {
     const aborted = new Error("The operation was aborted.");
     aborted.name = "AbortError";

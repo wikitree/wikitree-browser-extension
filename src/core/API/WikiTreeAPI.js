@@ -661,6 +661,19 @@ function abortError() {
   return error;
 }
 
+// App IDs (with their "WBE_" prefix) whose requests are tried only once. For features that run by
+// themselves on page loads: when the API server is overloaded, retrying their calls only adds to the
+// load, and the feature can just try again on a later visit.
+const noRetryAppIds = new Set();
+
+/**
+ * Don't retry failed requests made with this appId (see noRetryAppIds).
+ * @param {string} appId
+ */
+WikiTreeAPI.disableRetriesFor = function (appId) {
+  noRetryAppIds.add(appId.startsWith("WBE") ? appId : `WBE_${appId}`);
+};
+
 function isRetryableApiError(error) {
   return error?.name !== "AbortError" && RETRYABLE_HTTP_STATUSES.includes(error?.status);
 }
@@ -824,11 +837,12 @@ WikiTreeAPI.postToAPI = async function (postData, signal) {
     options["signal"] = signal;
   }
 
+  const maxAttempts = noRetryAppIds.has(formData.get("appId")) ? 1 : MAX_API_ATTEMPTS;
   for (let attempt = 1; ; attempt++) {
     try {
       return await fetchFromAPI(options, postData);
     } catch (error) {
-      if (attempt >= MAX_API_ATTEMPTS || signal?.aborted || !isRetryableApiError(error)) {
+      if (attempt >= maxAttempts || signal?.aborted || !isRetryableApiError(error)) {
         throw error;
       }
       condLog(`postToAPI ${postData.action}: ${error.message} - retrying (attempt ${attempt + 1})`);
