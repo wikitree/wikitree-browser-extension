@@ -25,6 +25,7 @@ import {
   webmailUrl,
   isNameSafe,
   isShareablePrivacy,
+  shareableFromPage,
   lifeSummary,
   cardBio,
   cleanNotability,
@@ -48,7 +49,11 @@ shouldInitializeFeature("sharePage").then((result) => {
 
 async function init() {
   const kind = detectPageKind(window.location.pathname);
-  if (kind === "other" || !(await checkShareable(kind)).ok) return;
+  if (kind === "other") return;
+  // A profile page usually shows whether it can be shared, which saves a request to the API on every profile.
+  const fromPage = kind === "profile" ? shareableFromProfilePage() : undefined;
+  if (fromPage === false) return;
+  if (fromPage === undefined && !(await checkShareable(kind)).ok) return;
   import("./share_page.css");
   const options = await getFeatureOptions("sharePage");
   addShareButton(kind, async ($button) => {
@@ -61,6 +66,21 @@ async function init() {
     const chart = kind === "treeApp" ? await chartPermission(key) : { names: false, reason: "" };
     openDialog(kind, options, now.profile, { safeIds, chart });
   });
+}
+
+/**
+ * Whether this profile page can be shared, from its privacy icon (WikiTree's class "privacy--60") and its "Died" line
+ * (see shareableFromPage). Undefined when the page doesn't settle it.
+ */
+function shareableFromProfilePage() {
+  const icon = $("div.page--title span.privacy, span.privacy.privacy--lg").first();
+  const level = Number((String(icon.attr("class") || "").match(/\bprivacy--(\d+)\b/) || [])[1]);
+  const showsDeath =
+    $("time[itemprop='deathDate']").length > 0 ||
+    $(".VITALS")
+      .toArray()
+      .some((vitals) => /^\s*Died\b/.test(vitals.textContent));
+  return shareableFromPage(level, showsDeath);
 }
 
 /**

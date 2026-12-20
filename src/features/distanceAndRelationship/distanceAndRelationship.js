@@ -181,6 +181,11 @@ shouldInitializeFeature("distanceAndRelationship").then(async (result) => {
 
   const userID = getEffectiveUserId();
 
+  // On their own profile, the featured connections show that the member is connected.
+  if (result && isProfilePage && profileID == userID && !isTestAsActive() && isPageProfileConnected()) {
+    noteUserConnected(userID);
+  }
+
   if (result && isProfilePage && profileID != userID && profileID != "") {
     import("./distanceAndRelationship.css");
     options = await getFeatureOptions("distanceAndRelationship");
@@ -293,15 +298,11 @@ function onDistancesSuccess(event, profileID, userID) {
     if (!(distanceRecord?.distance > 0)) {
       // Nothing to look up until the member asks. This also stops the relationship callback.
       relationshipFlowStarted = true;
-      showPlaceholderBadge("unknown", userID, profileID);
+      showPlaceholderBadgeIfConnectable(userID, profileID);
     } else {
-      const profileName = profilePerson.FirstName;
-      $("#person h1").append(
-        $(
-          `<span class='distanceFromYou' title='${profileName} is ${distanceRecord.distance} degrees from you. \nClick to refresh.'>${distanceRecord.distance}°</span>`
-        )
-      );
-      attachDistanceHandlers(userID, profileID);
+      // A distance to a connected profile means that the member is connected too.
+      if (isPageProfileConnected()) noteUserConnected(userID);
+      showDistanceBadge(distanceRecord.distance, userID, profileID, "\nClick to refresh.");
 
       if (isProfileChangedSince(distanceRecord) && !isWaiting) {
         console.log("[WBE dist-rel] profile edited since the cached lookup; refreshing in background");
@@ -1040,11 +1041,96 @@ function attachDistanceHandlers(userID, profileID) {
     });
 }
 
+// The profile person's first name. Private profiles' pages leave it out of #pageData, so then take
+// the first word of the name in the heading ("Edna (Beacall) Peach").
+function profileFirstName() {
+  return profilePerson?.FirstName || String(profilePerson?.FullName || "").trim().split(/\s+/)[0] || "";
+}
+
+// Show the distance badge (e.g. "3°") in place of any other.
+function showDistanceBadge(distance, userID, profileID, extraTitle = "") {
+  $("#distanceFromYouTooltip").remove();
+  $(".distanceFromYou").remove();
+  const name = profileFirstName() || "This person";
+  $("#person h1").append(
+    $("<span class='distanceFromYou'></span>")
+      .attr("title", `${name} is ${distance} degrees from you.${extraTitle ? ` ${extraTitle}` : ""}`)
+      .text(`${distance}°`)
+  );
+  attachDistanceHandlers(userID, profileID);
+}
+
+// Whether the profile on the page is connected to the main tree. Connected profiles list their featured
+// connections ("Ann is 12 degrees from George Washington"); unconnected ones don't. The same check as
+// Connector Image. It reads the page, so it costs no request.
+function isPageProfileConnected() {
+  return $("section.connections").length > 0 || $("div.container p a:contains('degrees from')").length > 0;
+}
+
+// Whether the member is connected to the main tree, kept in localStorage for each member as
+// { connected, checkedAt }. Seeing a distance to a connected profile, or the featured connections on
+// their own profile, records it for free. Otherwise it costs one getProfile request: once for a
+// connected member, and at most daily for an unconnected one, so that we notice when they connect.
+const USER_CONNECTED_KEY = "wbeDistRelUserConnected";
+const UNCONNECTED_RECHECK_MS = 24 * 60 * 60 * 1000;
+
+function readUserConnected(userID) {
+  try {
+    return JSON.parse(localStorage.getItem(`${USER_CONNECTED_KEY}:${userID}`)) || undefined;
+  } catch (error) {
+    return undefined;
+  }
+}
+
+function saveUserConnected(userID, connected) {
+  if (isTestAsActive()) return;
+  try {
+    localStorage.setItem(`${USER_CONNECTED_KEY}:${userID}`, JSON.stringify({ connected, checkedAt: Date.now() }));
+  } catch (error) {
+    console.log("[WBE dist-rel] could not save whether the member is connected", error);
+  }
+}
+
+// Record a sign that the member is connected (no need to write it again if we knew).
+function noteUserConnected(userID) {
+  if (readUserConnected(userID)?.connected !== true) saveUserConnected(userID, true);
+}
+
+// True or false, or undefined when we can't tell.
+async function isUserConnected(userID) {
+  const saved = readUserConnected(userID);
+  if (saved?.connected === true) return true;
+  if (saved?.connected === false && Date.now() - Number(saved.checkedAt) < UNCONNECTED_RECHECK_MS) return false;
+  try {
+    const [person] = await WikiTreeAPI.getProfile(WBE_DIST_REL_APP_ID, userID, "Connected");
+    if (person?.Connected === undefined || person?.Connected === null) return saved?.connected;
+    const connected = Number(person.Connected) === 1;
+    saveUserConnected(userID, connected);
+    return connected;
+  } catch (error) {
+    console.log("[WBE dist-rel] could not check whether the member is connected", error);
+    return saved?.connected;
+  }
+}
+
+// Offer a lookup ("?°") only if a connection is possible. A member connected to the main tree can't
+// be connected to someone who isn't, and the other way round, so there's then no badge at all. Two
+// unconnected profiles may be on the same separate branch, so they get one.
+async function showPlaceholderBadgeIfConnectable(userID, profileID) {
+  const profileConnected = isPageProfileConnected();
+  const userConnected = await isUserConnected(userID);
+  if (userConnected !== undefined && userConnected !== profileConnected) {
+    console.log("[WBE dist-rel] no connection possible; no badge", { userConnected, profileConnected });
+    return;
+  }
+  showPlaceholderBadge("unknown", userID, profileID);
+}
+
 // The badge shown in place of a distance: "unknown" (not looked up yet; click to look up), "loading",
 // "none" (no connection found) or "failed" (WikiTree didn't answer). The last two can be clicked to try
 // again. A lookup that finds a distance replaces it with the usual badge.
 function showPlaceholderBadge(state, userID, profileID) {
-  const name = profilePerson?.FirstName || "this person";
+  const name = profileFirstName() || "this person";
   const badges = {
     unknown: ["?°", `Click to see how you're connected to ${name}`],
     loading: ["…", "Looking up…"],
@@ -1194,14 +1280,7 @@ function doRelationshipText(userID, profileID, source = "api") {
                       estimatedDistance,
                     });
 
-                    $(".distanceFromYou").remove();
-                    const profileName = profilePerson?.FirstName || "Profile";
-                    $("#person h1").append(
-                      $(
-                        `<span class='distanceFromYou' title='${profileName} is ${window.distance} degrees from you.'>${window.distance}°</span>`
-                      )
-                    );
-                    attachDistanceHandlers(userID, profileID);
+                    showDistanceBadge(window.distance, userID, profileID);
 
                     if (!isTestAsActive()) {
                       initDistanceDB((event) => {
@@ -1328,18 +1407,10 @@ async function addDistance(data, source = "api", failed = false) {
     return;
   }
 
-  $(".distanceFromYou").remove();
-  $("#distanceFromYouTooltip").remove();
-
-  const profileName = profilePerson.FirstName;
-  $("#person h1").append(
-    $(
-      `<span class='distanceFromYou' title='${profileName} is ${window.distance} degrees from you.'>${window.distance}°</span>`
-    )
-  );
-  attachDistanceHandlers(userID, profileID);
+  showDistanceBadge(window.distance, userID, profileID);
 
   if (isTestAsActive()) return;
+  if (isPageProfileConnected()) noteUserConnected(userID);
 
   initDistanceDB((event) => {
     const connectionFinderDB = event.target.result;

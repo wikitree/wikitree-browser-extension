@@ -18,34 +18,32 @@ async function initUnconnectedBranch() {
     doNotablesSpace();
     return;
   }
-  const profileID = profilePerson.Id;
-  const [, , people] = await WikiTreeAPI.getPeople(WBE_UB_APP_ID, profileID, "Id,Created,Name");
-  const profile = people[profileID];
-  if ((profile && profile.Created) || isUnconnectedNotables) {
-    if (profile && !isLessThan24HoursAgo(profile.Created)) {
-      if (!isUnconnectedNotables) {
-        // Add a button to the profile page
-        const $unconnectedButton = $(
-          `<a href="#n" id="unconnectedBranchButton" class="wbe-button" data-tooltip="Unconnected Branch Table"><span class="icon--unconnected"></span></a>`
-        );
-        $unconnectedButton.attr("href", "#n");
-        if ($("span.clipboardContainer").length > 0) {
-          $("span.clipboardContainer").first().append($unconnectedButton);
-        } else {
-          $unconnectedButton.appendTo(".profile--actions.float-end");
-        }
-        $("#unconnectedBranchButton").on("click", function (event) {
-          event.preventDefault();
-          if ($("#unconnectedBranchTable").length == 0) {
-            addShakingTree(event);
-            unconnectedBranch(event);
-          } else {
-            $("#unconnectedBranchTable").slideToggle();
-          }
-        });
-      }
-    }
+  // The button is only for profiles more than a day old. Most pages show that without asking the API.
+  if (!isModifiedDaysAgo()) {
+    const profileID = profilePerson.Id;
+    const [, , people] = await WikiTreeAPI.getPeople(WBE_UB_APP_ID, profileID, "Id,Created,Name");
+    const profile = people[profileID];
+    if (!profile?.Created || isLessThan24HoursAgo(profile.Created)) return;
   }
+  // Add a button to the profile page
+  const $unconnectedButton = $(
+    `<a href="#n" id="unconnectedBranchButton" class="wbe-button" data-tooltip="Unconnected Branch Table"><span class="icon--unconnected"></span></a>`
+  );
+  $unconnectedButton.attr("href", "#n");
+  if ($("span.clipboardContainer").length > 0) {
+    $("span.clipboardContainer").first().append($unconnectedButton);
+  } else {
+    $unconnectedButton.appendTo(".profile--actions.float-end");
+  }
+  $("#unconnectedBranchButton").on("click", function (event) {
+    event.preventDefault();
+    if ($("#unconnectedBranchTable").length == 0) {
+      addShakingTree(event);
+      unconnectedBranch(event);
+    } else {
+      $("#unconnectedBranchTable").slideToggle();
+    }
+  });
 }
 
 $(document).on("click", ".unconnectedBranch", function (event) {
@@ -156,6 +154,21 @@ async function doNotablesSpace() {
     $(".x-sidebar").remove();
     $(".x-content").css("width", "auto");
   }, 1000);
+}
+
+// How long ago the page's "Last modified" date must be for the profile to be surely more than a day old. A
+// profile isn't edited before it is created, but the page gives only the date, with no time or time zone.
+const MODIFIED_LONG_AGO_MS = 3 * 24 * 60 * 60 * 1000;
+
+/**
+ * True when the profile page's "Last modified" date is a few days old or more, so that the profile must have
+ * been created more than 24 hours ago. Reads the page, so it costs no request. False if the page has no date.
+ */
+export function isModifiedDaysAgo() {
+  const date = $('meta[itemprop="dateModified"]').attr("content") || $("#Edits time[datetime]").attr("datetime") || "";
+  const parts = date.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!parts) return false;
+  return Date.now() - Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3])) >= MODIFIED_LONG_AGO_MS;
 }
 
 function isLessThan24HoursAgo(dateString) {

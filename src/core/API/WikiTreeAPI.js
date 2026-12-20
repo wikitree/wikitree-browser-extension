@@ -610,14 +610,61 @@ WikiTreeAPI.getAppsServerAccessErrorMessage = function (featureName = "This feat
   return `${featureName} is unavailable because the apps server appears to be rejecting or blocking requests from this browser or IP address. Please try again later.`;
 };
 
+// The latest answer on whether the member is logged in to the apps server, kept across pages in localStorage as
+// { loggedIn, at } for each member. Only the Apps login button uses it (getRememberedApiLoginStatus): it is on every
+// profile page by default (a Usability Tweak), and asking each time put a request on the apps server for every
+// profile view. A stale answer there only shows or hides the button for a while. Features that need the login
+// still ask isLoggedIntoAPI, whose answer is kept for five minutes, as an Apps login can run out.
+const REMEMBERED_LOGIN_KEY = "wbeApiLoginStatus";
+const REMEMBERED_LOGGED_IN_MS = 30 * 60 * 1000;
+// Shorter, so that a login made somewhere other than WBE's button is noticed soon.
+const REMEMBERED_LOGGED_OUT_MS = 10 * 60 * 1000;
+
+function rememberApiLoginStatus(userNumId, loggedIn) {
+  try {
+    localStorage.setItem(`${REMEMBERED_LOGIN_KEY}:${userNumId}`, JSON.stringify({ loggedIn, at: Date.now() }));
+  } catch (error) {
+    // (no localStorage: the button just asks each time, as before)
+  }
+}
+
+function forgetApiLoginStatus(userNumId) {
+  try {
+    localStorage.removeItem(`${REMEMBERED_LOGIN_KEY}:${userNumId}`);
+  } catch (error) {
+    // (nothing remembered)
+  }
+}
+
+/**
+ * The remembered answer on whether the member is logged in to the apps server (see REMEMBERED_LOGIN_KEY), or
+ * undefined if there is none recent enough. For the Apps login button only.
+ * @param {string|number} userNumId
+ * @returns {boolean|undefined}
+ */
+WikiTreeAPI.getRememberedApiLoginStatus = function (userNumId) {
+  if (!userNumId) return undefined;
+  try {
+    const saved = JSON.parse(localStorage.getItem(`${REMEMBERED_LOGIN_KEY}:${userNumId}`));
+    if (typeof saved?.loggedIn !== "boolean") return undefined;
+    const age = Date.now() - Number(saved.at);
+    const maxAge = saved.loggedIn ? REMEMBERED_LOGGED_IN_MS : REMEMBERED_LOGGED_OUT_MS;
+    return age >= 0 && age < maxAge ? saved.loggedIn : undefined;
+  } catch (error) {
+    return undefined;
+  }
+};
+
 WikiTreeAPI.setCachedApiLoginStatus = function (userNumId, loggedIn) {
   if (!userNumId) return;
   apiLoginStatusCache.set(String(userNumId), { status: Promise.resolve(Boolean(loggedIn)), at: Date.now() });
+  rememberApiLoginStatus(userNumId, Boolean(loggedIn));
 };
 
 WikiTreeAPI.clearCachedApiLoginStatus = function (userNumId) {
   if (!userNumId) return;
   apiLoginStatusCache.delete(String(userNumId));
+  forgetApiLoginStatus(userNumId);
 };
 
 // Function to check login status
@@ -633,7 +680,11 @@ WikiTreeAPI.isLoggedIntoAPI = async function (userNumId, appId = "WBE_check_logi
         action: "clientLogin",
         checkLogin: userNumId,
       })
-        .then((loginStatus) => loginStatus?.clientLogin?.result == "ok")
+        .then((loginStatus) => {
+          const loggedIn = loginStatus?.clientLogin?.result == "ok";
+          rememberApiLoginStatus(userNumId, loggedIn);
+          return loggedIn;
+        })
         .catch((error) => {
           apiLoginStatusCache.delete(cacheKey);
           throw error;

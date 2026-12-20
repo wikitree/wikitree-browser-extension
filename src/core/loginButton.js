@@ -26,7 +26,12 @@ export async function addLoginButton(opt) {
   await handleOptionalAuthCode(opt);
 
   const userID = getUserNumId();
-  WikiTreeAPI.isLoggedIntoAPI(userID, opt.appId).then((loggedIn) => {
+  // A recent answer from an earlier page will do: this only shows or hides the button, and asking on every
+  // page put a request on the apps server for every profile view.
+  const remembered = WikiTreeAPI.getRememberedApiLoginStatus(userID);
+  const loginStatus =
+    remembered === undefined ? WikiTreeAPI.isLoggedIntoAPI(userID, opt.appId) : Promise.resolve(remembered);
+  loginStatus.then((loggedIn) => {
     if (!loggedIn) {
       let loginButton = $(`#${opt.btnId}`);
       if (!loginButton || loginButton.length == 0) {

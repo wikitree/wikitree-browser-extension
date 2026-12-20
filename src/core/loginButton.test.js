@@ -1,7 +1,8 @@
 jest.mock("./common", () => ({ getUserNumId: () => 1 }));
 jest.mock("./API/WikiTreeAPI", () => ({ WikiTreeAPI: {} }));
 
-import { clientLoginUrl } from "./loginButton";
+import { WikiTreeAPI } from "./API/WikiTreeAPI";
+import { addLoginButton, clientLoginUrl } from "./loginButton";
 
 const thanksPage = "https://www.wikitree.com/index.php?title=Special:Thanks&action=feed&who=19076274";
 
@@ -29,5 +30,39 @@ describe("clientLoginUrl", () => {
     expect(url.searchParams.get("action")).toBe("clientLogin");
     expect(url.searchParams.get("doLogout")).toBe("1");
     expect(url.searchParams.get("returnURL")).toBe(thanksPage);
+  });
+});
+
+describe("addLoginButton", () => {
+  const options = { appId: "WBE_api_login_button", btnId: "testLoginBtn", btnTitle: "Log in" };
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  beforeEach(() => {
+    document.body.innerHTML = `<div id="box"></div>`;
+    WikiTreeAPI.isLoggedIntoAPI = jest.fn(async () => false);
+  });
+
+  test("uses a remembered answer without asking the API", async () => {
+    WikiTreeAPI.getRememberedApiLoginStatus = () => true;
+    await addLoginButton({ ...options, btnContainer: document.getElementById("box") });
+    await flush();
+    expect(WikiTreeAPI.isLoggedIntoAPI).not.toHaveBeenCalled();
+    expect(document.getElementById("testLoginBtn")).toBeNull();
+  });
+
+  test("shows the button for a remembered logged-out answer", async () => {
+    WikiTreeAPI.getRememberedApiLoginStatus = () => false;
+    await addLoginButton({ ...options, btnContainer: document.getElementById("box") });
+    await flush();
+    expect(WikiTreeAPI.isLoggedIntoAPI).not.toHaveBeenCalled();
+    expect(document.getElementById("testLoginBtn")).not.toBeNull();
+  });
+
+  test("asks the API when nothing recent is remembered", async () => {
+    WikiTreeAPI.getRememberedApiLoginStatus = () => undefined;
+    await addLoginButton({ ...options, btnContainer: document.getElementById("box") });
+    await flush();
+    expect(WikiTreeAPI.isLoggedIntoAPI).toHaveBeenCalledWith(1, "WBE_api_login_button");
+    expect(document.getElementById("testLoginBtn")).not.toBeNull();
   });
 });

@@ -9,6 +9,8 @@ const KEY = `${PROFILE}:${USER}`;
 const MONTHS_AGO = Date.now() - 200 * 24 * 60 * 60 * 1000;
 
 let stores;
+// What the page tells the feature about the profile person.
+let pagePerson;
 let api;
 let www;
 
@@ -76,9 +78,15 @@ function fakeIndexedDB() {
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function visitProfile(modified = "2020-01-01") {
+// A connected profile lists its featured connections; an unconnected one doesn't.
+const FEATURED_CONNECTIONS = `<div class="container"><p>Connection Checkers: Ann is
+  <a href="/index.php?title=Special:Connection">12 degrees from George Washington</a></p></div>`;
+
+// connected: whether the profile is connected to the main tree. user: the member viewing it.
+async function visitProfile(modified = "2020-01-01", { connected = true, user = USER } = {}) {
   document.head.innerHTML = modified ? `<meta itemprop="dateModified" content="${modified}">` : "";
-  document.body.innerHTML = `<div id="person"><h1 itemprop="name">Ann Smith</h1></div>`;
+  document.body.innerHTML =
+    `<div id="person"><h1 itemprop="name">Ann Smith</h1></div>` + (connected ? FEATURED_CONNECTIONS : "");
   jest.resetModules();
   jest.doMock("../../core/options/options_storage", () => ({
     shouldInitializeFeature: async () => true,
@@ -90,16 +98,16 @@ async function visitProfile(modified = "2020-01-01") {
     isProfilePage: true,
   }));
   jest.doMock("../../core/common", () => ({
-    getProfilePersonInfo: () => ({ Name: PROFILE, FirstName: "Ann", Gender: "Female" }),
+    getProfilePersonInfo: () => ({ ...pagePerson }),
     getObjectStores: () => [],
     distRelDbKeyFor: (id, userId) => `${id}:${userId}`,
-    getUserWtId: () => USER,
+    getUserWtId: () => user,
   }));
   jest.doMock("../../core/API/WikiTreeAPI", () => ({ WikiTreeAPI: api }));
   jest.doMock("../../core/API/wwwWikiTree", () => www);
   jest.doMock("../auto_bio/person_name", () => ({ PersonName: class {} }));
   require("./distanceAndRelationship");
-  await wait(800); // longer than the 500 ms wait before a missing relationship is fetched
+  await wait(2000); // well past the 500 ms wait before a missing relationship is fetched, even under load
 }
 
 const badge = () => document.querySelector(".distanceFromYou");
@@ -115,6 +123,11 @@ async function visitAndLookUp(modified) {
   await visitProfile(modified);
   await clickBadge();
 }
+
+const CONNECTED_KEY = `wbeDistRelUserConnected:${USER}`;
+const setUserConnected = (connected, checkedAt = Date.now()) =>
+  localStorage.setItem(CONNECTED_KEY, JSON.stringify({ connected, checkedAt }));
+const userConnected = () => JSON.parse(localStorage.getItem(CONNECTED_KEY))?.connected;
 
 const requestCount = () =>
   [...Object.values(api), ...Object.values(www)].reduce((sum, mock) => sum + mock.mock.calls.length, 0);
@@ -137,6 +150,9 @@ beforeEach(() => {
   jest.spyOn(window, "setTimeout").mockImplementation((run, ms = 0) => realSetTimeout(run, ms / 20));
   window.indexedDB = fakeIndexedDB();
   stores = { distance2: {}, relationship2: {} };
+  pagePerson = { Name: PROFILE, FirstName: "Ann", FullName: "Ann Smith", Gender: "Female" };
+  localStorage.clear();
+  setUserConnected(true);
   api = {
     getProfile: jest.fn(async () => [{ Privacy: 60, Connected: 1 }]),
     getConnections: jest.fn(async (appId, keys, fields, { relation }) =>
@@ -192,11 +208,94 @@ describe("a profile that hasn't been looked up", () => {
     expect(requestCount()).toBe(3);
   });
 
+  test("a private profile's page has no first name, so the heading's is used", async () => {
+    delete pagePerson.FirstName;
+    pagePerson.FullName = "Edna (Beacall) Peach";
+    await visitProfile();
+    expect(badge().getAttribute("aria-label")).toBe("Click to see how you're connected to Edna");
+    await clickBadge();
+    expect(badge().title).toBe("Edna is 12 degrees from you.");
+  });
+
   test("can be looked up from the keyboard", async () => {
     await visitProfile();
     badge().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     await wait(800);
     expect(badge().textContent).toBe("12°");
+  });
+});
+
+describe("when no connection is possible", () => {
+  test("a connected member gets no badge on an unconnected profile, and no requests are made", async () => {
+    await visitProfile(undefined, { connected: false });
+    expect(badge()).toBeNull();
+    expect(requestCount()).toBe(0);
+  });
+
+  test("an unconnected member gets no badge on a connected profile", async () => {
+    setUserConnected(false);
+    await visitProfile();
+    expect(badge()).toBeNull();
+    expect(requestCount()).toBe(0);
+  });
+
+  test("two unconnected profiles may be on the same branch, so get a badge", async () => {
+    setUserConnected(false);
+    await visitProfile(undefined, { connected: false });
+    expect(badge().textContent).toBe("?°");
+  });
+});
+
+describe("finding out whether the member is connected", () => {
+  beforeEach(() => localStorage.clear());
+
+  test("asks the API once, then remembers", async () => {
+    await visitProfile(undefined, { connected: false });
+    expect(api.getProfile).toHaveBeenCalledWith("WBE_distance_and_relationship", USER, "Connected");
+    expect(userConnected()).toBe(true);
+    expect(badge()).toBeNull();
+    await visitProfile(undefined, { connected: false });
+    expect(requestCount()).toBe(1);
+  });
+
+  test("an unconnected member is asked about again after a day, and gets badges once connected", async () => {
+    setUserConnected(false, Date.now() - 23 * HOUR);
+    await visitProfile();
+    expect(requestCount()).toBe(0);
+    setUserConnected(false, Date.now() - 25 * HOUR);
+    await visitProfile();
+    expect(requestCount()).toBe(1);
+    expect(userConnected()).toBe(true);
+    expect(badge().textContent).toBe("?°");
+  });
+
+  test("an unconnected answer is remembered for a day", async () => {
+    api.getProfile.mockResolvedValue([{ Connected: 0 }]);
+    await visitProfile();
+    await visitProfile();
+    expect(requestCount()).toBe(1);
+    expect(userConnected()).toBe(false);
+  });
+
+  test("a cached distance to a connected profile shows it, with no request", async () => {
+    stores.distance2[KEY] = { theKey: KEY, id: PROFILE, userId: USER, distance: 12 };
+    stores.relationship2[KEY] = { ...stores.distance2[KEY], relationship: "", commonAncestors: [] };
+    await visitProfile();
+    expect(userConnected()).toBe(true);
+    expect(requestCount()).toBe(0);
+  });
+
+  test("the member's own profile shows it, with no request", async () => {
+    await visitProfile(undefined, { user: PROFILE });
+    expect(JSON.parse(localStorage.getItem(`wbeDistRelUserConnected:${PROFILE}`)).connected).toBe(true);
+    expect(requestCount()).toBe(0);
+  });
+
+  test("if the API can't say, the badge is offered", async () => {
+    api.getProfile.mockRejectedValue(new Error("503"));
+    await visitProfile(undefined, { connected: false });
+    expect(badge().textContent).toBe("?°");
+    expect(userConnected()).toBeUndefined();
   });
 });
 

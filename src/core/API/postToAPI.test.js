@@ -218,6 +218,57 @@ describe("WikiTreeAPI.isLoggedIntoAPI", () => {
   });
 });
 
+// The Apps login button is on every profile page by default, so the answer is also kept across pages for it.
+describe("WikiTreeAPI.getRememberedApiLoginStatus", () => {
+  let now;
+  beforeEach(() => {
+    localStorage.clear();
+    now = 2_000_000;
+    jest.spyOn(Date, "now").mockImplementation(() => now);
+  });
+  afterEach(() => {
+    delete global.fetch;
+    jest.restoreAllMocks();
+  });
+
+  const answer = (result) =>
+    (global.fetch = jest.fn(async () => fakeResponse({ body: JSON.stringify({ clientLogin: { result } }) })));
+
+  it("has nothing until the API has been asked", () => {
+    expect(WikiTreeAPI.getRememberedApiLoginStatus(7001)).toBeUndefined();
+  });
+
+  it("keeps a logged-in answer for 30 minutes", async () => {
+    answer("ok");
+    await WikiTreeAPI.isLoggedIntoAPI(7002);
+    now += 29 * 60 * 1000;
+    expect(WikiTreeAPI.getRememberedApiLoginStatus(7002)).toBe(true);
+    now += 2 * 60 * 1000;
+    expect(WikiTreeAPI.getRememberedApiLoginStatus(7002)).toBeUndefined();
+  });
+
+  it("keeps a logged-out answer for 10 minutes", async () => {
+    answer("error");
+    await WikiTreeAPI.isLoggedIntoAPI(7003);
+    now += 9 * 60 * 1000;
+    expect(WikiTreeAPI.getRememberedApiLoginStatus(7003)).toBe(false);
+    now += 2 * 60 * 1000;
+    expect(WikiTreeAPI.getRememberedApiLoginStatus(7003)).toBeUndefined();
+  });
+
+  it("is set by a login and forgotten by a logout", () => {
+    WikiTreeAPI.setCachedApiLoginStatus(7004, true);
+    expect(WikiTreeAPI.getRememberedApiLoginStatus(7004)).toBe(true);
+    WikiTreeAPI.clearCachedApiLoginStatus(7004);
+    expect(WikiTreeAPI.getRememberedApiLoginStatus(7004)).toBeUndefined();
+  });
+
+  it("is kept for each member", () => {
+    WikiTreeAPI.setCachedApiLoginStatus(7005, true);
+    expect(WikiTreeAPI.getRememberedApiLoginStatus(7006)).toBeUndefined();
+  });
+});
+
 describe("isLikelyAppsServerAccessError", () => {
   it("does not blame the server for an ordinary code bug", () => {
     const bug = new TypeError("Cannot read properties of undefined (reading 'slice')");

@@ -45,6 +45,10 @@ in `#name=` in the address, then the path) and images whose file name is a profi
 - Public (50) and Open (60) can be shared. Levels 10 to 40 cannot.
 - Anyone marked as living cannot, whatever the level.
 - If the API cannot be reached, the button is not shown.
+- On a profile page, loading usually needs no request, as the page shows what the API would say
+  (`shareableFromPage()`): the level is in WikiTree's privacy icon (class `privacy--60`), and a person who has died has a
+  "Died" line, even with no date. Below 50 there is no button; 50 or more with a "Died" line gets the button. With no
+  "Died" line, or no icon, the API is asked as above. The click checks with the API whatever the page said.
 - The level is checked again when the button is clicked, because Tree Apps lets people move to another person without
   reloading the page. If it fails then, a short message appears and the dialog does not open.
 - An image whose name is not a profile gets no check, since no such profile exists. Categories, project and help pages
