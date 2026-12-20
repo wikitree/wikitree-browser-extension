@@ -376,28 +376,33 @@ body.page-Special_EditFamilySteps table {
 #potentialMatchesSection button.smfRowToggle[aria-expanded="true"]::before {
   content: "▾";
 }
-#potentialMatchesSection .smfReason {
-  margin-left: 0.6em;
-  font-style: italic;
-}
-#potentialMatchesSection tr.smfUnlikely:not(.smfExpanded) .smfDetails,
-#potentialMatchesSection tr.smfUnlikely:not(.smfExpanded) .matchSpan {
+/* A collapsed match is one line; its full row is hidden until it is expanded */
+#potentialMatchesSection tr.smfUnlikely:not(.smfExpanded) {
   display: none;
 }
-#potentialMatchesSection tr.smfUnlikely:not(.smfExpanded) td {
-  padding-top: 0.3em;
-  padding-bottom: 0.3em;
+#potentialMatchesSection tr.smfLine {
+  cursor: pointer;
+}
+#potentialMatchesSection tr.smfLine td {
+  padding: 0.25em 0.6em;
+  border-top: 1px solid #e4e4e4;
   font-size: 0.9em;
-  line-height: 1.35;
+  line-height: 1.4;
 }
-/* The buttons stay, side by side */
-#potentialMatchesSection tr.smfUnlikely:not(.smfExpanded) button.matchActionButton {
-  margin: 0 0.3em 0.2em 0;
-  padding: 0.3em 0.7em;
-  font-size: 0.85em;
+#potentialMatchesSection tr.smfLine:hover td {
+  background: #f6f6f0;
 }
-#potentialMatchesSection tr.smfUnlikely:not(.smfExpanded) button.matchActionButton.btn-utility {
-  padding: 0;
+#potentialMatchesSection button.smfLineToggle {
+  margin-right: 0.2em;
+}
+#potentialMatchesSection button.smfLineToggle::before {
+  margin-right: 0;
+}
+#potentialMatchesSection .smfLineName {
+  margin-right: 0.8em;
+}
+#potentialMatchesSection .smfLineLife {
+  color: #555;
 }
 #potentialMatchesSection #smfCounts {
   margin: 0.3em 0.5em;

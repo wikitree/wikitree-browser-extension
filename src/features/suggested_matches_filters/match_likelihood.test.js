@@ -1,7 +1,11 @@
 import {
   compareMatchDates,
   datesConflict,
+  differentSurname,
+  lifeSummary,
   parseMatchDate,
+  shortDate,
+  shortPlace,
   surnameScore,
   unlikelyReason,
 } from "./match_likelihood";
@@ -61,7 +65,7 @@ test.each([
 
 describe("unlikelyReason", () => {
   const person = { FirstName: "Thomas", LastNameAtBirth: "Aitken", BirthDate: "5 Jul 1850", BirthLocation: "Wigtownshire, Scotland" };
-  const match = (BirthDate, BirthLocation, fullName = "Thomas Adams") => ({ fullName, BirthDate, BirthLocation });
+  const match = (BirthDate, BirthLocation, fullName = "Thomas Aitkin") => ({ fullName, BirthDate, BirthLocation });
 
   test("another country", () =>
     expect(unlikelyReason(person, match("1850", "Ohio, USA"))).toEqual({
@@ -96,4 +100,69 @@ describe("unlikelyReason", () => {
     expect(unlikelyReason(person, match("05 Jul 1850", "Ohio, USA", "Thomas Aitken"))).toBeNull();
     expect(unlikelyReason(person, match("1850", "Ohio, USA", "Thomas Aitken"))).not.toBeNull();
   });
+});
+
+describe("different surnames", () => {
+  const clee = { FirstName: "Edward", LastNameAtBirth: "Clee", BirthDate: "1902", BirthLocation: "Bristol, England" };
+  const suggestion = (fullName, BirthLocation = "Bath, Somerset, England") => ({ fullName, BirthDate: "1902", BirthLocation });
+
+  test.each(["William Edward Clay", "Edward Somerville Collie", "Stanley Edward Cooley"])(
+    "%s has a different surname from Clee",
+    (fullName) => {
+      expect(differentSurname(clee, suggestion(fullName))).toBe(true);
+      expect(unlikelyReason(clee, suggestion(fullName))).toEqual({ type: "surname", text: "different surname" });
+    }
+  );
+  test.each(["Edward Clee", "Edward John Clee", "Mary (Clee) Smith", "Edward CLEE"])("%s has the surname", (fullName) =>
+    expect(differentSurname(clee, suggestion(fullName))).toBe(false));
+  test("a close spelling is not different", () => {
+    const aitken = { FirstName: "Thomas", LastNameAtBirth: "Aitken" };
+    expect(differentSurname(aitken, suggestion("Thomas Aitkin"))).toBe(false);
+    expect(differentSurname(aitken, suggestion("Thomas Adams"))).toBe(true);
+  });
+  test("either the birth or the current surname will do", () =>
+    expect(differentSurname({ LastNameAtBirth: "Clee", LastNameCurrent: "Brown" }, suggestion("Mary Brown"))).toBe(false));
+  test("accents don't count", () =>
+    expect(differentSurname({ LastNameAtBirth: "Müller" }, suggestion("Hans Muller"))).toBe(false));
+  test("no surname on the form, or only one name in the suggestion: not different", () => {
+    expect(differentSurname({ FirstName: "Edward", LastNameAtBirth: "" }, suggestion("Edward Clay"))).toBe(false);
+    expect(differentSurname(clee, suggestion("Edward"))).toBe(false);
+  });
+  test("counts even when the birth date and place are marked uncertain", () =>
+    expect(unlikelyReason(clee, suggestion("Edward Clay"), { date: "guess", place: "guess" }).type).toBe("surname"));
+  test("a birth in another country is given first", () =>
+    expect(unlikelyReason(clee, suggestion("Edward Clay", "Maine, United States")).type).toBe("country"));
+});
+
+describe("one-line summaries", () => {
+  test.each([
+    ["Lincoln, Penobscot, Maine, United States", "Maine, US"],
+    ["St Austell, Cornwall, England", "Cornwall, England"],
+    ["Scotland", "Scotland"],
+    ["Ohio, USA", "Ohio, US"],
+    ["London, United Kingdom", "London, UK"],
+    ["", ""],
+  ])("shortPlace(%j) is %j", (place, short) => expect(shortPlace(place)).toBe(short));
+
+  test.each([
+    ["07 Nov 1902", "1902"],
+    ["abt 19 Nov 1900", "abt 1900"],
+    ["bef 1850", "bef 1850"],
+    ["1850s", "1850s"],
+    ["", ""],
+  ])("shortDate(%j) is %j", (date, short) => expect(shortDate(date)).toBe(short));
+
+  test("birth and death", () =>
+    expect(
+      lifeSummary({
+        BirthDate: "07 Nov 1902",
+        BirthLocation: "Lincoln, Penobscot, Maine, United States",
+        DeathDate: "1963",
+        DeathLocation: "",
+      })
+    ).toBe("1902 Maine, US – 1963"));
+  test("birth only", () =>
+    expect(lifeSummary({ BirthDate: "abt 1903", BirthLocation: "Minnesota, United States" })).toBe("abt 1903 Minnesota, US"));
+  test("death only", () => expect(lifeSummary({ DeathDate: "1963" })).toBe("d. 1963"));
+  test("nothing", () => expect(lifeSummary({})).toBe(""));
 });

@@ -7,7 +7,7 @@ import "./suggested_matches_filters.css";
 import { shouldInitializeFeature, getFeatureOptions } from "../../core/options/options_storage";
 import { WikiTreeAPI } from "../../core/API/WikiTreeAPI";
 import { isOK, WBEHelpIcon } from "../../core/common";
-import { compareMatchDates, parseMatchDate, surnameScore, unlikelyReason } from "./match_likelihood";
+import { compareMatchDates, lifeSummary, parseMatchDate, surnameScore, unlikelyReason } from "./match_likelihood";
 import { isCountryName, isSamePlacePart, sharedPlaceParts } from "./match_places";
 
 const WBE_SMF_APP_ID = "WBE_suggested_matches_filters";
@@ -766,13 +766,14 @@ function highlightMatches() {
 }
 
 // ──────────────────────────────────────────────────────────────
-//  Unlikely matches: still listed, but collapsed to short rows, below a bar that says how many there are and why
+//  Unlikely matches: still listed, but each collapsed to one line, below a bar that says how many there are and why
 // ──────────────────────────────────────────────────────────────
 const FILTER_NAMES = { locationFiltered: "location", nameFiltered: "name", dateFiltered: "date", textFiltered: "text" };
 const FILTER_CLASSES = Object.keys(FILTER_NAMES);
 const UNLIKELY_REASONS = {
   country: "born in another country",
   date: "born more than 10 years apart",
+  surname: "with a different surname",
   noPlace: "with no birthplace given",
 };
 
@@ -791,10 +792,34 @@ function reasonsSummary(matches) {
     .join(", ");
 }
 
+// One line for a collapsed match, in its own row just above the full row (which is hidden until it is expanded):
+// the name and the birth and death in short. The bar above the lines says why they are unlikely. Clicking anywhere but the name expands it.
+function collapsedLine(match, columns) {
+  const $name = $(match.row).find("td").eq(0).find("a").first();
+  return $("<tr class='smfLine'></tr>")
+    .data("row", match.row)
+    .append(
+      $(`<td colspan="${columns}"></td>`).append(
+        $("<button type='button' class='smfRowToggle smfLineToggle' aria-expanded='false'></button>").attr(
+          "aria-label",
+          `Show ${match.fullName} in full`
+        ),
+        $("<a class='smfLineName'></a>").attr("href", $name.attr("href")).text(match.fullName),
+        $("<span class='smfLineLife'></span>").text(lifeSummary(match))
+      )
+    );
+}
+
+// The full row of a match, from its toggle button or its one-line row.
+function matchRowOf(element) {
+  const $tr = $(element).closest("tr");
+  return $tr.hasClass("smfLine") ? $tr.data("row") : $tr[0];
+}
+
 // Decides which matches are unlikely, collapses them and puts them below the rest.
 function groupUnlikelyMatches() {
   const $table = $("table#matchesTable");
-  $table.find("tr.smfUnlikelyBar, .smfCollapseNote").remove();
+  $table.find("tr.smfUnlikelyBar, tr.smfLine, .smfCollapseNote").remove();
 
   const statuses = {
     date: $("input[name='mStatus_BirthDate']:checked").val(),
@@ -807,10 +832,7 @@ function groupUnlikelyMatches() {
       $row.removeClass("smfExpanded");
       return;
     }
-    const $note = $("<div class='smfCollapseNote'></div>").append(
-      $("<button type='button' class='smfRowToggle'></button>"),
-      $("<span class='smfReason'></span>").text(match.unlikely.text)
-    );
+    const $note = $("<div class='smfCollapseNote'></div>").append($("<button type='button' class='smfRowToggle'></button>"));
     // Straight after the name and privacy icon, before our labels and details.
     const $cell = $row.find("td").eq(0);
     const $next = $cell.children(".matchSpan, div").first();
@@ -830,6 +852,9 @@ function groupUnlikelyMatches() {
       )
       .appendTo($body);
     $body.append($unlikelyRows);
+    suggestedMatches
+      .filter((match) => match.unlikely)
+      .forEach((match) => collapsedLine(match, columns).insertBefore(match.row));
   }
   updateMatchCounts();
 }
@@ -842,31 +867,36 @@ function updateMatchCounts() {
   const unlikely = inView.filter((match) => match.unlikely);
   const filteredCount = matches.length - inView.length;
 
-  $table.find(".smfRowToggle").each(function () {
-    const expanded = $(this).closest("tr").hasClass("smfExpanded");
-    $(this)
-      .attr("aria-expanded", String(expanded))
-      .text(expanded ? "Collapse" : "Collapsed: show more");
+  // Only the expanded full row shows this button, to collapse it again.
+  $table.find(".smfCollapseNote .smfRowToggle").attr("aria-expanded", "true").text("Collapse");
+  // A one-line row is shown while its full row is collapsed, unless a filter hides that match.
+  $table.find("tr.smfLine").each(function () {
+    const row = $(this).data("row");
+    $(this).toggle(row.classList.contains("smfUnlikely") && !row.classList.contains("smfExpanded") && !isFilteredOut(row));
   });
 
   const $bar = $table.find("tr.smfUnlikelyBar").toggle(unlikely.length > 0);
   if (unlikely.length) {
     const allExpanded = unlikely.every((match) => match.row.classList.contains("smfExpanded"));
+    // "Less likely" makes no sense when there's nothing more likely, so then it says none look likely.
+    let heading = `${unlikely.length} unlikely ${unlikely.length === 1 ? "match" : "matches"}, collapsed`;
+    if (unlikely.length === inView.length) {
+      heading = unlikely.length === 1 ? "The suggestion looks unlikely" : `None of the ${unlikely.length} suggestions look likely`;
+    }
     $bar
       .find(".smfBarText")
       .empty()
-      .append(
-        $("<strong></strong>").text(
-          `${unlikely.length} less likely ${unlikely.length === 1 ? "match" : "matches"}, collapsed`
-        ),
-        document.createTextNode(`: ${reasonsSummary(unlikely)}.`)
-      );
+      .append($("<strong></strong>").text(heading), document.createTextNode(`: ${reasonsSummary(unlikely)}.`));
     $bar.find(".smfExpandAll").text(allExpanded ? "Collapse all" : "Expand all");
   }
 
   const texts = [];
   if (unlikely.length) {
-    texts.push(`${inView.length - unlikely.length} likely, ${unlikely.length} less likely (collapsed, below the others).`);
+    texts.push(
+      unlikely.length === inView.length
+        ? `None of the ${inView.length} ${inView.length === 1 ? "suggestion looks" : "look"} likely (collapsed).`
+        : `${inView.length - unlikely.length} likely, ${unlikely.length} unlikely (collapsed, below the others).`
+    );
   }
   if (filteredCount) {
     const used = FILTER_CLASSES.filter((cls) => matches.some((match) => match.row.classList.contains(cls)));
@@ -888,7 +918,7 @@ function showCollapsedToast() {
   const $toast = $("<div id='smfToast' role='status'></div>")
     .append(
       // Not <strong>, whose colour WikiTree sets.
-      $("<span class='smfToastTitle'></span>").text(`${count} less likely ${count === 1 ? "match" : "matches"} collapsed`),
+      $("<span class='smfToastTitle'></span>").text(`${count} unlikely ${count === 1 ? "match" : "matches"} collapsed`),
       $("<span></span>").text(
         count === suggestedMatches.length ? "Nothing closer was found" : `Below the ${suggestedMatches.length - count} likely`
       )
@@ -903,8 +933,18 @@ function showCollapsedToast() {
 // Bound once here, like the Details switch, as the list can be set up more than once per page.
 $(document).on("click", ".smfRowToggle", function (e) {
   e.preventDefault();
-  $(this).closest("tr").toggleClass("smfExpanded");
+  e.stopPropagation();
+  const row = matchRowOf(this);
+  $(row).toggleClass("smfExpanded");
   updateMatchCounts();
+  // Keep the keyboard where the member is: on the Collapse button once expanded, on the line once collapsed.
+  if (row.classList.contains("smfExpanded")) $(row).find(".smfCollapseNote .smfRowToggle").trigger("focus");
+  else $(row).prev("tr.smfLine").find(".smfRowToggle").trigger("focus");
+});
+// Anywhere on a one-line row but the name link expands it.
+$(document).on("click", "#potentialMatchesSection tr.smfLine", function (e) {
+  if ($(e.target).closest("a").length) return;
+  $(this).find(".smfRowToggle").trigger("click");
 });
 $(document).on("click", ".smfExpandAll", function (e) {
   e.preventDefault();

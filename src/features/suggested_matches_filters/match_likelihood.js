@@ -89,9 +89,13 @@ function editDistance(a, b) {
   return previous[b.length];
 }
 
+// "Müller" → ["muller"], "Mary (Smith) Jones" → ["mary", "smith", "jones"]
 const nameWords = (name) =>
   String(name || "")
     .toLowerCase()
+    .replace(/ß/g, "ss")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
     .split(/[\s()]+/)
     .filter(Boolean);
 
@@ -109,6 +113,15 @@ export function surnameScore(surnames, fullName) {
   return best;
 }
 
+/**
+ * Whether none of a suggestion's names after the first is the new person's surname or a close spelling of it
+ * (Clay for Clee, but not Aitkin for Aitken). False if the new person has no surname yet.
+ */
+export function differentSurname(person, match) {
+  const surnames = [person.LastNameAtBirth, person.LastNameCurrent].filter((name) => nameWords(name).length);
+  return surnames.length > 0 && nameWords(match.fullName).length > 1 && surnameScore(surnames, match.fullName) === 0;
+}
+
 /** How the dates compare if the first name and a surname are the same, otherwise null. */
 function sameNameDates(person, match) {
   const firstName = nameWords(person.FirstName)[0];
@@ -120,8 +133,8 @@ function sameNameDates(person, match) {
 }
 
 /**
- * Why a suggestion is unlikely to be the new person, as { type: "country" | "noPlace" | "date", text }, or null if
- * it may be. `statuses` has the form's radio button values: { date, place }. The user is taken to be sure of
+ * Why a suggestion is unlikely to be the new person, as { type: "country" | "date" | "surname" | "noPlace", text },
+ * or null if it may be. `statuses` has the form's radio button values: { date, place }. The user is taken to be sure of
  * anything not marked as uncertain (or, for a date, as before or after).
  */
 export function unlikelyReason(person, match, statuses = {}) {
@@ -140,10 +153,46 @@ export function unlikelyReason(person, match, statuses = {}) {
   if (datesConflict(parseMatchDate(person.BirthDate, statuses.date), parseMatchDate(match.BirthDate))) {
     return { type: "date", text: `born more than ${YEAR_MARGIN} years apart` };
   }
+  // Names have no "uncertain" button, so this counts whatever the form says.
+  if (differentSurname(person, match)) return { type: "surname", text: "different surname" };
   // With no birthplace, it needs something else in its favour: the same name and birth year, or a death in the country.
   if (country && !String(match.BirthLocation || "").trim() && !sameName?.birth) {
     const deathCountry = placeCountry(match.DeathLocation);
     if (!deathCountry || countriesConflict(country, deathCountry)) return { type: "noPlace", text: "no birthplace given" };
   }
   return null;
+}
+
+const SHORT_COUNTRIES = [
+  [/^(?:united states(?: of america)?|usa|u\.s\.a\.?|u\.s\.?)$/i, "US"],
+  [/^(?:united kingdom|u\.k\.?)$/i, "UK"],
+];
+const SHORT_QUALIFIERS = { about: "abt ", before: "bef ", after: "aft " };
+
+/** "Lincoln, Penobscot, Maine, United States" → "Maine, US": the last two parts, for a one-line summary. */
+export function shortPlace(place) {
+  return String(place || "")
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .slice(-2)
+    .map((part) => SHORT_COUNTRIES.reduce((text, [pattern, short]) => (pattern.test(text) ? short : text), part))
+    .join(", ");
+}
+
+/** "07 Nov 1902" → "1902", "abt 19 Nov 1900" → "abt 1900", "1850s" → "1850s". "" with no year. */
+export function shortDate(text) {
+  const date = parseMatchDate(text);
+  if (!date) return "";
+  if (date.qualifier === "decade") return `${date.year}s`;
+  return `${SHORT_QUALIFIERS[date.qualifier] || ""}${date.year}`;
+}
+
+/** A suggestion's life on one line: "1902 Maine, US – 1963", "abt 1903 Minnesota, US", "d. 1963". */
+export function lifeSummary(match) {
+  const part = (date, place) => [shortDate(date), shortPlace(place)].filter(Boolean).join(" ");
+  const birth = part(match.BirthDate, match.BirthLocation);
+  const death = part(match.DeathDate, match.DeathLocation);
+  if (birth && death) return `${birth} – ${death}`;
+  return birth || (death ? `d. ${death}` : "");
 }
