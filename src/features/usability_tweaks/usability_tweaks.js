@@ -22,6 +22,8 @@ import { getUserWtId, getUserNumId, profilePerson } from "../../core/common";
 import "../../core/common.css";
 import { addLoginButton } from "../../core/loginButton";
 import { carryIdsBetweenFinderTabs } from "./finder_tab_ids";
+import { addSearchedPersonButton, readSearchForm } from "./add_searched_person";
+import { fillAddPersonForm } from "./fill_add_person_form";
 //import draggable from "jquery-ui/ui/widgets/draggable";
 
 const WBE_API_LOGIN_BUTTON_APP_ID = "WBE_api_login_button";
@@ -35,15 +37,7 @@ function addSaveSearchFormDataButton() {
         `<button id="saveSearchFormButton" class="btn-secondary btn-sm btn button small" title="Save the person details in this form to populate the fields of the Add Person edit form">Save person details</button>`
       );
     $("#saveSearchFormButton").on("click", function () {
-      const aPerson = {};
-      aPerson.FirstName = $("#wpFirst").val();
-      aPerson.LastNameAtBirth = $("#wpLast").val();
-      aPerson.BirthDate = $("input[name='wpBirthDate']").val();
-      aPerson.DeathDate = $("input[name='wpDeathDate']").val();
-      aPerson.BirthLocation = $("input[name='birth_location']").val();
-      aPerson.DeathLocation = $("input[name='death_location']").val();
-      aPerson.Gender = $("input[name='gender']:checked").val() || "";
-      localStorage.setItem("searchFormPerson", JSON.stringify(aPerson));
+      localStorage.setItem("searchFormPerson", JSON.stringify(readSearchForm()));
     });
   }
 }
@@ -1357,6 +1351,10 @@ shouldInitializeFeature("usabilityTweaks").then((result) => {
       if (isSearchPage && options.saveSearchFormDataButton) {
         addSaveSearchFormDataButton();
       }
+      // The Add Person page has to fill in its form from the link.
+      if (isSearchPage && options.addSearchedPersonButton && options.fillAddPersonForm) {
+        addSearchedPersonButton();
+      }
       if ((isProfileAddRelative || isAddUnrelatedPerson) && options.saveSearchFormDataButton) {
         addUseSearchFormDataButton();
       }
@@ -1399,6 +1397,10 @@ shouldInitializeFeature("usabilityTweaks").then((result) => {
       Don't click the button when who is child or spouse and WBEaction is Remove.
       */
         autoClickAddPersonOptions();
+      }
+
+      if ((isProfileAddRelative || isAddUnrelatedPerson) && options.fillAddPersonForm) {
+        fillAddPersonForm();
       }
 
       // focusFirstNameField

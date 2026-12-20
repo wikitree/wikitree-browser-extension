@@ -7,49 +7,13 @@ import "./suggested_matches_filters.css";
 import { shouldInitializeFeature, getFeatureOptions } from "../../core/options/options_storage";
 import { WikiTreeAPI } from "../../core/API/WikiTreeAPI";
 import { isOK, WBEHelpIcon } from "../../core/common";
-import { countries } from "../auto_bio/countries";
+import { compareMatchDates, parseMatchDate, surnameScore, unlikelyReason } from "./match_likelihood";
+import { isCountryName, isSamePlacePart, sharedPlaceParts } from "./match_places";
 
 const WBE_SMF_APP_ID = "WBE_suggested_matches_filters";
 const newPerson = {};
 const suggestedMatches = [];
 let options = {};
-
-function isCountry(locationString) {
-  if (!isOK(locationString)) return false;
-
-  // Extract and standardize the country portion from the location string.
-  const normalized = getNormalizedCountry(locationString);
-
-  // Check if the normalized value matches any country name (in lowercase)
-  // in the countries array.
-  return countries.some((country) => country.name.toLowerCase() === normalized);
-}
-
-/* 
-  Returns a standardized version of a country name in lowercase.
-  It compares the given countryName (case‑insensitively) against both the "name" and "nativeName" 
-  properties in the countries array. Always returns the lower‑case value of the "name" property.
-*/
-function getStandardCountry(countryName) {
-  if (!countryName) return "";
-  const lowerName = countryName.toLowerCase();
-  for (const country of countries) {
-    if (country.name.toLowerCase() === lowerName || country.nativeName.toLowerCase() === lowerName) {
-      return country.name.toLowerCase();
-    }
-  }
-  return lowerName;
-}
-
-/*
-  Extracts the country portion from a location string and returns its standardized form.
-*/
-function getNormalizedCountry(locationString) {
-  if (!isOK(locationString)) return "";
-  const parts = locationString.split(",").map((p) => p.trim());
-  const country = parts[parts.length - 1] || "";
-  return getStandardCountry(country);
-}
 
 function addNewPersonToH1() {
   $("#newPersonSummary").remove();
@@ -101,6 +65,7 @@ function initTextFilter() {
     if (!raw) {
       // Empty filter → show all rows
       $("table#matchesTable tr[id^=potentialMatch]").removeClass("textFiltered");
+      updateMatchCounts();
       return;
     }
 
@@ -279,7 +244,7 @@ function initTextFilter() {
       const $row = $(this);
       // Profile-detail chips (e.g. "unsourced") are searchable while shown, but not the relatives/categories lines.
       const hiddenDetails = $("#potentialMatchesSection").hasClass("smfHideDetails") ? ".smfDetails" : ".smfLine";
-      const nameText = $row.find("td").eq(0).clone().find(hiddenDetails).remove().end().text().toLowerCase();
+      const nameText = $row.find("td").eq(0).clone().find(`${hiddenDetails}, .smfCollapseNote`).remove().end().text().toLowerCase();
       const birthText = $row.find("td").eq(1).text().toLowerCase();
       const deathText = $row.find("td").eq(2).text().toLowerCase();
 
@@ -415,6 +380,7 @@ function initTextFilter() {
         $row.addClass("textFiltered");
       }
     });
+    updateMatchCounts();
   });
 }
 
@@ -475,55 +441,48 @@ async function getLocations(WTID) {
   return filteredLocations;
 }
 
-function addUSVariants(person) {
-  const USVariants = ["United States", "USA", "US", "United States of America"];
-  USVariants.forEach(function (variantA) {
-    if (person.locations.includes(variantA)) {
-      USVariants.forEach(function (variantB) {
-        if (!person.locations.includes(variantB)) {
-          person.locations.push(variantB);
-        }
-      });
-    }
-  });
-  return person;
-}
+const splitPlaces = (text) =>
+  String(text || "")
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
 
-function locationFilter(person, filteredLocations, newPerson) {
-  let thisTR = $(`a[href$="${person.WTID}"]`).closest("tr");
-  let matchCount = 0;
-  person.locations.forEach(function (aLocation) {
-    // Check if any segment in filteredLocations is found in the current location string.
-    const matchesSegment = filteredLocations.some((segment) => aLocation.indexOf(segment) !== -1);
-
-    if (isOK(aLocation) && matchesSegment) {
-      // If aLocation is a recognized country and there are many location values,
-      // we don't add extra points.
-      if (!isCountry(aLocation) || filteredLocations.length <= 1) {
-        matchCount++;
-      }
-      if ($("#locationFilterButton").attr("data-level") !== "2") {
-        matchCount++;
-      }
-    }
-  });
-
-  if (matchCount === 0) {
-    thisTR.addClass("locationFiltered");
+// Level 1 accepts any shared place; level 2 wants something more exact than the country.
+function locationFilter(person, filteredLocations, newPerson, level) {
+  const $row = $(person.row);
+  // Nothing to compare: leave it in view.
+  if (!person.locations.some(isOK) || !filteredLocations.length) {
+    $row.removeClass("locationFiltered");
+    return;
   }
+  const wantedCountries = filteredLocations.filter(isCountryName);
+  const wantedPlaces = filteredLocations.filter((place) => !isCountryName(place));
+  let matchCount = 0;
+  person.locations.filter(isOK).forEach(function (aLocation) {
+    const parts = splitPlaces(aLocation);
+    const placeMatches = parts.some(
+      (part) =>
+        !isCountryName(part) && wantedPlaces.some((wanted) => part.includes(wanted) || isSamePlacePart(part, wanted))
+    );
+    const countryMatches = parts.some(
+      (part) => isCountryName(part) && wantedCountries.some((wanted) => isSamePlacePart(part, wanted))
+    );
+    if (placeMatches) {
+      matchCount += level === 2 ? 1 : 2;
+    } else if (countryMatches && (level !== 2 || !wantedPlaces.length)) {
+      matchCount++;
+    }
+  });
+
+  $row.toggleClass("locationFiltered", matchCount === 0);
   if (matchCount > 2) {
-    thisTR.prependTo(thisTR.parent());
+    $row.prependTo($row.parent());
   }
   if (newPerson.locations.length && newPerson.locations[0]) {
     if (person.locations.includes(newPerson.locations[0])) {
-      thisTR.prependTo(thisTR.parent());
+      $row.prependTo($row.parent());
     }
   }
-  suggestedMatches.forEach(function (aMatch) {
-    if (aMatch.WTID === person.WTID) {
-      Object.assign(aMatch, person);
-    }
-  });
 }
 
 const peopleIDs = [];
@@ -549,7 +508,7 @@ async function nameFilter(level) {
       person.FirstName = apiPerson.FirstName;
       person.MiddleName = apiPerson.MiddleName;
     }
-    let thisTR = $(`a[href$="${person.WTID}"]`).closest("tr");
+    const thisTR = $(person.row);
     if ($("#mStatus_MiddleName_blank").prop("checked") === true) {
       if (person.MiddleName) {
         thisTR.addClass("nameFiltered");
@@ -574,31 +533,13 @@ async function nameFilter(level) {
 function dateFilter(level, newPerson) {
   // If level=1, allow ±1 year difference; if level=2, allow 0 difference
   const yearsOut = level === 1 ? 1 : 0;
+  const newBirthYear = parseMatchDate(newPerson.BirthDate)?.year;
 
   suggestedMatches.forEach(function (person) {
-    const thisTR = $(`a[href$="${person.WTID}"]`).closest("tr");
-
-    // Use extractedDataSafe() to strip "abt/bef/aft" (or anything else),
-    // then pull the year from the cleaned string.
-    const extractedBirthYear = getYear(extractedDataSafe(person.BirthDate));
-    const newBirthYear = getYear(extractedDataSafe(newPerson.BirthDate));
-
-    let filtered = false;
-
-    if (extractedBirthYear && newBirthYear) {
-      if (Math.abs(extractedBirthYear - newBirthYear) > yearsOut) {
-        filtered = true;
-      }
-    } else {
-      // e.g., filter out if either side has no year
-      filtered = true;
-    }
-
-    if (filtered) {
-      thisTR.addClass("dateFiltered");
-    } else {
-      thisTR.removeClass("dateFiltered");
-    }
+    const birthYear = parseMatchDate(person.BirthDate)?.year;
+    // Without both years there's nothing to compare, so leave it in view.
+    const filtered = Boolean(birthYear && newBirthYear && Math.abs(birthYear - newBirthYear) > yearsOut);
+    $(person.row).toggleClass("dateFiltered", filtered);
   });
 }
 
@@ -611,13 +552,6 @@ function getYear(dateString) {
     return parseInt(match[1], 10);
   }
   return 0;
-}
-
-// A small helper to return a string even if the value is empty.
-function extractedDataSafe(val) {
-  if (!isOK(val)) return "";
-  // Remove abt/bef/aft plus optional trailing spaces
-  return val.replace(/^(?:abt|bef|aft)\s*/i, "");
 }
 
 // Helper to parse date and location from a cell's HTML
@@ -654,9 +588,11 @@ function parseDateAndLocation(cellHtml) {
 
 // Single function to extract person data from a table row
 function extractPersonFromRow(rowElement) {
-  const $row = $(rowElement);
+  // Our own labels aren't part of the dates and places.
+  const $row = $(rowElement).clone();
+  $row.find(".matchSpan, .smfDetails, .smfCollapseNote").remove();
   const tds = $row.find("td");
-  const aMatch = {};
+  const aMatch = { row: rowElement };
   // Name extraction from the first cell
   const nameLink = tds.eq(0).find("a").first();
   aMatch.WTID = nameLink.attr("href").split("wiki/")[1];
@@ -684,107 +620,30 @@ function extractPersonFromRow(rowElement) {
   return aMatch;
 }
 
-/**
- * Compare new‐person birth date to extracted row birth date.
- * Appends the appropriate “Birth Date Match” or “Birth Year Match” span into `cell`.
- * Returns:
- *   1.0 if exact Y/M/D match,
- *   0.5 if only Year matches,
- *   0 otherwise.
- */
-function matchBirthDateOrYear(cell, newBirthDateStr, extractedBirthDateStr) {
-  let points = 0;
-
-  // 1) Parse new‐person birth date as local Date if “YYYY-MM-DD”, else fallback to Date constructor
-  let newBirthDate;
-  {
-    const m = newBirthDateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    if (m) {
-      newBirthDate = new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10));
-    } else {
-      newBirthDate = new Date(newBirthDateStr);
-    }
-  }
-
-  // 2) Parse the extracted row’s birth date
-  const extractedBirthDate = new Date(extractedBirthDateStr);
-
-  // 3) Four‐digit year fallback
-  const newYear = getYear(newBirthDateStr);
-  const extractedYear = getYear(extractedBirthDateStr);
-
-  // 4) If both parsed as valid Dates, compare via UTC Y/M/D
-  if (!isNaN(newBirthDate) && !isNaN(extractedBirthDate)) {
-    if (
-      newBirthDate.getUTCFullYear() === extractedBirthDate.getUTCFullYear() &&
-      newBirthDate.getUTCMonth() === extractedBirthDate.getUTCMonth() &&
-      newBirthDate.getUTCDate() === extractedBirthDate.getUTCDate()
-    ) {
-      cell.append($("<span class='birthDateMatchSpan matchSpan'>Birth Date Match</span>"));
-      points = 1;
-    } else if (newBirthDate.getUTCFullYear() === extractedBirthDate.getUTCFullYear()) {
-      cell.append($("<span class='birthYearMatchSpan matchSpan'>Birth Year Match</span>"));
-      points = 0.5;
-    }
-  }
-  // 5) Otherwise, if both yielded the same four‐digit year
-  else if (newYear && extractedYear && newYear === extractedYear) {
-    cell.append($("<span class='birthYearMatchSpan matchSpan'>Birth Year Match</span>"));
-    points = 0.5;
-  }
-
-  return points;
-}
+const DATE_MATCHES = {
+  date: { label: "Date Match", cls: "DateMatchSpan", points: 1 },
+  year: { label: "Year Match", cls: "YearMatchSpan", points: 0.5 },
+  partial: { label: "Year Match", cls: "YearMatchSpan", points: 0.25 },
+};
 
 /**
- * Compare new‐person death date to extracted row death date.
- * Appends the appropriate “Death Date Match” or “Death Year Match” span into `cell`.
- * Returns:
- *   1.0 if exact Y/M/D match,
- *   0.5 if only Year matches,
- *   0 otherwise.
+ * Compare the new person's birth or death date to a row's, and label the cell:
+ * "Birth Date Match" for the same day, "Birth Year Match" for the same year, and
+ * "Partial Birth Year Match" if either date is only "about", "before" or "after".
+ * Returns the points for sorting.
  */
-function matchDeathDateOrYear(cell, newDeathDateStr, extractedDeathDateStr) {
-  let points = 0;
-
-  // 1) Parse new‐person death date as local Date if “YYYY-MM-DD”, else fallback
-  let newDeathDate;
-  {
-    const m = newDeathDateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    if (m) {
-      newDeathDate = new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10));
-    } else {
-      newDeathDate = new Date(newDeathDateStr);
-    }
-  }
-
-  // 2) Parse the extracted row’s death date
-  const extractedDeathDate = new Date(extractedDeathDateStr);
-
-  // 3) Four‐digit year fallback
-  const newDeathYear = getYear(newDeathDateStr);
-  const extractedDeathYear = getYear(extractedDeathDateStr);
-
-  // 4) If both parsed as valid Dates, compare via UTC Y/M/D
-  if (!isNaN(newDeathDate) && !isNaN(extractedDeathDate)) {
-    if (
-      newDeathDate.getUTCFullYear() === extractedDeathDate.getUTCFullYear() &&
-      newDeathDate.getUTCMonth() === extractedDeathDate.getUTCMonth() &&
-      newDeathDate.getUTCDate() === extractedDeathDate.getUTCDate()
-    ) {
-      cell.append($("<span class='deathDateMatchSpan matchSpan'>Death Date Match</span>"));
-      points = 1;
-    } else if (newDeathDate.getUTCFullYear() === extractedDeathDate.getUTCFullYear()) {
-      cell.append($("<span class='deathYearMatchSpan matchSpan'>Death Year Match</span>"));
-      points = 0.5;
-    }
-  }
-  // 5) Otherwise, if both yielded the same four‐digit year
-  else if (newDeathYear && extractedDeathYear && newDeathYear === extractedDeathYear) {
-    cell.append($("<span class='deathYearMatchSpan matchSpan'>Death Year Match</span>"));
-    points = 0.5;
-  }
-
+function matchDate(cell, event, newDate, rowDate) {
+  const status = $(`input[name='mStatus_${event}Date']:checked`).val();
+  const result = compareMatchDates(parseMatchDate(newDate, status), parseMatchDate(rowDate));
+  if (!result) return 0;
+  const { label, cls, points } = DATE_MATCHES[result];
+  const partial = result === "partial";
+  cell.append(
+    $(
+      `<span class='${event.toLowerCase()}${cls} matchSpan${partial ? " partialYearMatch" : ""}'>` +
+        `${partial ? "Partial " : ""}${event} ${label}</span>`
+    )
+  );
   return points;
 }
 
@@ -801,27 +660,6 @@ function matchName(cell, newFullName, extractedFullName) {
     return 1;
   }
   return 0;
-}
-
-/**
- * If `countryName` exactly matches either a country’s English name or its nativeName,
- * return the opposite form. Otherwise return null.
- *
- * Example:
- *   findAlternativeCountryName("Poland")  → "Polska"
- *   findAlternativeCountryName("Polska")  → "Poland"
- */
-function findAlternativeCountryName(countryName) {
-  if (!countryName) return null;
-  for (const country of countries) {
-    if (country.name === countryName) {
-      return country.nativeName || null;
-    }
-    if (country.nativeName === countryName) {
-      return country.name || null;
-    }
-  }
-  return null;
 }
 
 /**
@@ -848,140 +686,23 @@ function dissectLocation(location) {
 }
 
 /**
- * Compare new‐person birth location to extracted row’s birth location.
- *
- * 1) Split each on commas, trim, reverse into arrays so index 0=country, index 1=state/county, etc.
- * 2) Let totalSlots = max(newArr.length, extArr.length).
- * 3) For each slot i from 0..totalSlots-1:
- *     • If both arrays have a non-empty value at i, check equality.
- *     • At i = 0 (country), allow native↔English matches via findAlternativeCountryName().
- * 4) If matchCount === totalSlots, that's a full match → append “Birth Location Match”.
- * 5) Else if matchCount > 0, append “Partial Birth Location Match” with class `level-${matchCount}`.
- *    Return matchCount × (1/totalSlots) (so full=1, partial=0.33,0.67, etc.).
+ * Compare the new person's birth or death place to a row's, and label the cell: "Birth Location Match" if every part
+ * matches, or the parts that do, e.g. "Birth Location: Lancashire, England". The more parts, the deeper the shade.
+ * Returns the share of the parts that match, for sorting.
  */
-function matchBirthLocation(cell, newBirthLocStr, extractedBirthLocStr) {
-  if (!newBirthLocStr || !extractedBirthLocStr) return 0;
-
-  // Strip trailing "UK"/"United Kingdom"/"U.K." for a fair compare
-  const stripUK = (s) => s.replace(/, (United Kingdom|UK|U\.K\.)$/g, "");
-
-  const cleanNew = stripUK(newBirthLocStr);
-  const cleanExt = stripUK(extractedBirthLocStr);
-
-  // Split by comma, trim whitespace, reverse so index 0=country, index 1=next, etc.
-  const arrNew = cleanNew
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .reverse();
-  const arrExt = cleanExt
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .reverse();
-
-  const totalSlots = Math.max(arrNew.length, arrExt.length);
-  let matchCount = 0;
-
-  for (let i = 0; i < totalSlots; i++) {
-    const vNew = arrNew[i] || "";
-    const vExt = arrExt[i] || "";
-
-    if (!vNew || !vExt) continue; // skip if either is missing
-
-    if (i === 0) {
-      // Compare country (native↔English allowed)
-      const alt1 = findAlternativeCountryName(vNew);
-      const alt2 = findAlternativeCountryName(vExt);
-      if (vNew.toLowerCase() === vExt.toLowerCase() || (alt1 && alt1 === vExt) || (alt2 && alt2 === vNew)) {
-        matchCount++;
-      }
-    } else {
-      // Compare state/county/town by exact match
-      if (vNew === vExt) {
-        matchCount++;
-      }
-    }
+function matchLocation(cell, event, newLocation, rowLocation) {
+  const { shared, total } = sharedPlaceParts(newLocation, rowLocation);
+  if (!shared.length) return 0;
+  const $label = $("<span class='matchSpan'></span>");
+  if (shared.length === total) {
+    $label.addClass(`${event.toLowerCase()}LocationMatchSpan`).text(`${event} Location Match`);
+  } else {
+    $label
+      .addClass(`partial${event}LocationMatchSpan level-${Math.min(shared.length, 3)}`)
+      .text(`${event} Location: ${shared.join(", ")}`);
   }
-
-  const score = matchCount / totalSlots; // e.g. 1/3, 2/3, 3/3, etc.
-
-  if (matchCount === totalSlots) {
-    // Full match on every component
-    cell.append($("<span class='birthLocationMatchSpan matchSpan'>Birth Location Match</span>"));
-    return 1;
-  }
-
-  if (matchCount > 0) {
-    // Partial match: attach exactly one span, with class "level-N"
-    cell.append(
-      $(`<span class='partialBirthLocationMatchSpan level-${matchCount} matchSpan'>Partial Birth Location Match</span>`)
-    );
-    return score;
-  }
-
-  return 0;
-}
-
-/**
- * The same algorithm for death-location.
- */
-function matchDeathLocation(cell, newDeathLocStr, extractedDeathLocStr) {
-  if (!newDeathLocStr || !extractedDeathLocStr) return 0;
-
-  const stripUK = (s) => s.replace(/, (United Kingdom|UK|U\.K\.)$/g, "");
-  const cleanNew = stripUK(newDeathLocStr);
-  const cleanExt = stripUK(extractedDeathLocStr);
-
-  const arrNew = cleanNew
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .reverse();
-  const arrExt = cleanExt
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .reverse();
-
-  const totalSlots = Math.max(arrNew.length, arrExt.length);
-  let matchCount = 0;
-
-  for (let i = 0; i < totalSlots; i++) {
-    const vNew = arrNew[i] || "";
-    const vExt = arrExt[i] || "";
-
-    if (!vNew || !vExt) continue;
-
-    if (i === 0) {
-      // Country comparison (native↔English allowed)
-      const alt1 = findAlternativeCountryName(vNew);
-      const alt2 = findAlternativeCountryName(vExt);
-      if (vNew.toLowerCase() === vExt.toLowerCase() || (alt1 && alt1 === vExt) || (alt2 && alt2 === vNew)) {
-        matchCount++;
-      }
-    } else {
-      if (vNew === vExt) {
-        matchCount++;
-      }
-    }
-  }
-
-  const score = matchCount / totalSlots;
-
-  if (matchCount === totalSlots) {
-    cell.append($("<span class='deathLocationMatchSpan matchSpan'>Death Location Match</span>"));
-    return 1;
-  }
-
-  if (matchCount > 0) {
-    cell.append(
-      $(`<span class='partialDeathLocationMatchSpan level-${matchCount} matchSpan'>Partial Death Location Match</span>`)
-    );
-    return score;
-  }
-
-  return 0;
+  cell.append($label);
+  return shared.length / total;
 }
 
 /**
@@ -1009,19 +730,22 @@ function highlightMatches() {
     const theDeathCell = $row.find("td").eq(2);
 
     // 3a) Birth date/year match
-    matchCount += matchBirthDateOrYear(theBirthCell, newPerson.BirthDate, extractedData.BirthDate);
+    matchCount += matchDate(theBirthCell, "Birth", newPerson.BirthDate, extractedData.BirthDate);
 
     // 3b) Death date/year match
-    matchCount += matchDeathDateOrYear(theDeathCell, newPerson.DeathDate, extractedData.DeathDate);
+    matchCount += matchDate(theDeathCell, "Death", newPerson.DeathDate, extractedData.DeathDate);
 
     // 3c) Full‐name match
     matchCount += matchName(theNameCell, newPerson.FullName, extractedData.fullName);
 
+    // Same or similar surname (sorting only)
+    matchCount += surnameScore([newPerson.LastNameAtBirth, newPerson.LastNameCurrent], extractedData.fullName);
+
     // 3d) Birth location match
-    matchCount += matchBirthLocation(theBirthCell, newPerson.BirthLocation, extractedData.BirthLocation);
+    matchCount += matchLocation(theBirthCell, "Birth", newPerson.BirthLocation, extractedData.BirthLocation);
 
     // 3e) Death location match
-    matchCount += matchDeathLocation(theDeathCell, newPerson.DeathLocation, extractedData.DeathLocation);
+    matchCount += matchLocation(theDeathCell, "Death", newPerson.DeathLocation, extractedData.DeathLocation);
 
     // 4) Store the total “matchCount” on this <tr> for sorting later
     $row.data("match-count", matchCount);
@@ -1041,6 +765,161 @@ function highlightMatches() {
   rowsArray.forEach((row) => tableBody.append(row));
 }
 
+// ──────────────────────────────────────────────────────────────
+//  Unlikely matches: still listed, but collapsed to short rows, below a bar that says how many there are and why
+// ──────────────────────────────────────────────────────────────
+const FILTER_NAMES = { locationFiltered: "location", nameFiltered: "name", dateFiltered: "date", textFiltered: "text" };
+const FILTER_CLASSES = Object.keys(FILTER_NAMES);
+const UNLIKELY_REASONS = {
+  country: "born in another country",
+  date: "born more than 10 years apart",
+  noPlace: "with no birthplace given",
+};
+
+const isFilteredOut = (row) => FILTER_CLASSES.some((cls) => row.classList.contains(cls));
+
+// "61 born in another country, 22 with no birthplace given", or "all born in another country"
+function reasonsSummary(matches) {
+  return Object.entries(UNLIKELY_REASONS)
+    .map(([type, text]) => {
+      const count = matches.filter((match) => match.unlikely.type === type).length;
+      if (!count) return "";
+      if (count < matches.length) return `${count} ${text}`;
+      return count > 1 ? `all ${text}` : text;
+    })
+    .filter(Boolean)
+    .join(", ");
+}
+
+// Decides which matches are unlikely, collapses them and puts them below the rest.
+function groupUnlikelyMatches() {
+  const $table = $("table#matchesTable");
+  $table.find("tr.smfUnlikelyBar, .smfCollapseNote").remove();
+
+  const statuses = {
+    date: $("input[name='mStatus_BirthDate']:checked").val(),
+    place: $("input[name='mStatus_BirthLocation']:checked").val(),
+  };
+  suggestedMatches.forEach((match) => {
+    match.unlikely = options.collapseUnlikely === false ? null : unlikelyReason(newPerson, match, statuses);
+    const $row = $(match.row).toggleClass("smfUnlikely", Boolean(match.unlikely));
+    if (!match.unlikely) {
+      $row.removeClass("smfExpanded");
+      return;
+    }
+    const $note = $("<div class='smfCollapseNote'></div>").append(
+      $("<button type='button' class='smfRowToggle'></button>"),
+      $("<span class='smfReason'></span>").text(match.unlikely.text)
+    );
+    // Straight after the name and privacy icon, before our labels and details.
+    const $cell = $row.find("td").eq(0);
+    const $next = $cell.children(".matchSpan, div").first();
+    if ($next.length) $note.insertBefore($next);
+    else $cell.append($note);
+  });
+
+  const $body = $table.find("tbody").first();
+  const $unlikelyRows = $body.children("tr.smfUnlikely");
+  if ($unlikelyRows.length) {
+    const columns = $table.find("thead th, thead td").length || 5;
+    $("<tr class='smfUnlikelyBar'></tr>")
+      .append(
+        $(`<td colspan="${columns}"></td>`).append(
+          "<span class='smfBarText'></span> <button type='button' class='smfExpandAll'></button>"
+        )
+      )
+      .appendTo($body);
+    $body.append($unlikelyRows);
+  }
+  updateMatchCounts();
+}
+
+// Keeps the counts, the bar and the expand buttons in step with the filters and with what's expanded.
+function updateMatchCounts() {
+  const $table = $("table#matchesTable");
+  const matches = suggestedMatches.filter((match) => match.row.isConnected);
+  const inView = matches.filter((match) => !isFilteredOut(match.row));
+  const unlikely = inView.filter((match) => match.unlikely);
+  const filteredCount = matches.length - inView.length;
+
+  $table.find(".smfRowToggle").each(function () {
+    const expanded = $(this).closest("tr").hasClass("smfExpanded");
+    $(this)
+      .attr("aria-expanded", String(expanded))
+      .text(expanded ? "Collapse" : "Collapsed: show more");
+  });
+
+  const $bar = $table.find("tr.smfUnlikelyBar").toggle(unlikely.length > 0);
+  if (unlikely.length) {
+    const allExpanded = unlikely.every((match) => match.row.classList.contains("smfExpanded"));
+    $bar
+      .find(".smfBarText")
+      .empty()
+      .append(
+        $("<strong></strong>").text(
+          `${unlikely.length} less likely ${unlikely.length === 1 ? "match" : "matches"}, collapsed`
+        ),
+        document.createTextNode(`: ${reasonsSummary(unlikely)}.`)
+      );
+    $bar.find(".smfExpandAll").text(allExpanded ? "Collapse all" : "Expand all");
+  }
+
+  const texts = [];
+  if (unlikely.length) {
+    texts.push(`${inView.length - unlikely.length} likely, ${unlikely.length} less likely (collapsed, below the others).`);
+  }
+  if (filteredCount) {
+    const used = FILTER_CLASSES.filter((cls) => matches.some((match) => match.row.classList.contains(cls)));
+    texts.push(
+      `${filteredCount} of ${matches.length} hidden by your ` +
+        `${used.map((cls) => FILTER_NAMES[cls]).join(", ")} ${used.length === 1 ? "filter" : "filters"}.`
+    );
+  }
+  $("#smfCounts").text(texts.join(" "));
+}
+
+// Says in the middle of the screen, for a moment, that some matches have been collapsed.
+let toastTimer;
+function showCollapsedToast() {
+  clearTimeout(toastTimer);
+  $("#smfToast").remove();
+  const count = suggestedMatches.filter((match) => match.unlikely).length;
+  if (!count) return;
+  const $toast = $("<div id='smfToast' role='status'></div>")
+    .append(
+      // Not <strong>, whose colour WikiTree sets.
+      $("<span class='smfToastTitle'></span>").text(`${count} less likely ${count === 1 ? "match" : "matches"} collapsed`),
+      $("<span></span>").text(
+        count === suggestedMatches.length ? "Nothing closer was found" : `Below the ${suggestedMatches.length - count} likely`
+      )
+    )
+    .appendTo("body");
+  toastTimer = setTimeout(() => {
+    $toast.addClass("smfToastLeaving");
+    toastTimer = setTimeout(() => $toast.remove(), 400);
+  }, 1500);
+}
+
+// Bound once here, like the Details switch, as the list can be set up more than once per page.
+$(document).on("click", ".smfRowToggle", function (e) {
+  e.preventDefault();
+  $(this).closest("tr").toggleClass("smfExpanded");
+  updateMatchCounts();
+});
+$(document).on("click", ".smfExpandAll", function (e) {
+  e.preventDefault();
+  const rows = suggestedMatches.filter((match) => match.unlikely && !isFilteredOut(match.row)).map((match) => match.row);
+  const expand = !rows.every((row) => row.classList.contains("smfExpanded"));
+  $(rows).toggleClass("smfExpanded", expand);
+  updateMatchCounts();
+});
+// Marking the birth date or place as uncertain (or not) takes effect without searching again.
+$(document).on("change", "input[name='mStatus_BirthDate'], input[name='mStatus_BirthLocation']", function () {
+  if (!$("#smfCounts").length) return;
+  groupUnlikelyMatches();
+  showCollapsedToast();
+});
+
 async function initSuggestedMatchesFilters() {
   const matchesStatusText = $("#matchesStatusBox b").text();
   if (matchesStatusText && matchesStatusText.match(/^0 Possible Matches/)) {
@@ -1049,6 +928,7 @@ async function initSuggestedMatchesFilters() {
 
   $("#filterButtons").remove();
   suggestedMatches.length = 0;
+  peopleIDs.length = 0;
   const WTID = $("h1 button[aria-label='Copy ID']").data("copy-text");
   let relatives;
   if (WTID) {
@@ -1133,6 +1013,7 @@ async function initSuggestedMatchesFilters() {
       <button class="small" id="clearFilterButton">Clear Text Filter</button>
       <!--  (We will append two WBEHelpIcon() calls below) -->
     </div>
+    <div id="smfCounts" aria-live="polite"></div>
   </div>
 `);
 
@@ -1238,6 +1119,8 @@ async function initSuggestedMatchesFilters() {
     if (options.highlightMatches) {
       highlightMatches();
     }
+    groupUnlikelyMatches();
+    showCollapsedToast();
     initDetailsSwitch();
     if (options.defaultFilterText) {
       $("#suggestedMatchesTextFilter").val(options.defaultFilterText);
@@ -1250,13 +1133,14 @@ async function initSuggestedMatchesFilters() {
     if ($(this).attr("data-level") === "2") {
       $(".nameFiltered").removeClass("nameFiltered");
       $(this).attr("data-level", "0").text("name");
+      updateMatchCounts();
     } else {
       if ($(this).attr("data-level") === "1") {
         $(this).attr("data-level", "2").text("name 2");
-        nameFilter(2);
+        nameFilter(2).then(updateMatchCounts);
       } else {
         $(this).attr("data-level", "1").text("name 1");
-        nameFilter(1);
+        nameFilter(1).then(updateMatchCounts);
       }
     }
   });
@@ -1273,18 +1157,18 @@ async function initSuggestedMatchesFilters() {
         .text("date " + nextLevel);
       dateFilter(nextLevel, newPerson);
     }
+    updateMatchCounts();
   });
 
   suggestedMatches.forEach(function (person) {
     if (person.locations.length === 0) {
       getLocations(person.WTID).then((oLocations) => {
         person.locations = oLocations;
-        let thisTD = $(`a[href$="${person.WTID}"]`).closest("td");
+        const thisTD = $(person.row).find("td").eq(0);
         let locationWords = person.locations.join(", ");
         if (person.locations.length) {
           thisTD.append("<div>Family location words: " + locationWords + "</div>");
         }
-        person = addUSVariants(person);
       });
     }
   });
@@ -1294,15 +1178,19 @@ async function initSuggestedMatchesFilters() {
     if ($(this).attr("data-level") === "2") {
       $(this).attr("data-level", "0").text("location");
       $(".locationFiltered").removeClass("locationFiltered");
+      updateMatchCounts();
     } else {
       if ($(this).attr("data-level") === "1") {
         $(this).attr("data-level", "2").text("location 2");
       } else {
         $(this).attr("data-level", "1").text("location 1");
       }
+      const level = Number($(this).attr("data-level"));
       suggestedMatches.forEach(function (person) {
-        locationFilter(person, filteredLocations, newPerson);
+        locationFilter(person, filteredLocations, newPerson, level);
       });
+      // This moves the best matches to the top, so put the unlikely ones back below the bar.
+      groupUnlikelyMatches();
     }
   });
 }

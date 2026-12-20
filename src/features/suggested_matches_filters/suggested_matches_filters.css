@@ -174,13 +174,13 @@ body.page-Special_EditFamilySteps table {
 /* Level 2 (country + one additional part matched) */
 #potentialMatchesSection td span.partialBirthLocationMatchSpan.level-2 {
   background-color: #a5d167; /* medium green */
-  color: #ffffff;
+  color: #25422d;
 }
 
 /* Level 3 (country + two additional parts matched) */
 #potentialMatchesSection td span.partialBirthLocationMatchSpan.level-3 {
   background-color: #8fc641; /* darker green */
-  color: #ffffff;
+  color: #25422d;
 }
 
 /* Level 4 (if you ever compare 4 parts and get 3 of 4—but full is separate) */
@@ -340,4 +340,111 @@ body.page-Special_EditFamilySteps table {
 }
 #potentialMatchesSection details.smfSiblings[open] summary {
   margin-bottom: 1px;
+}
+
+/* ─── Unlikely matches: collapsed to short rows, below a bar ─── */
+#potentialMatchesSection tr.smfUnlikelyBar td {
+  padding: 0.7em 1em;
+  border: 2px solid #fcb815;
+  background: #fdf6e0;
+  color: #25422d;
+}
+#potentialMatchesSection button.smfExpandAll,
+#potentialMatchesSection button.smfRowToggle {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  font-weight: bold;
+  text-decoration: underline;
+  text-transform: none;
+  cursor: pointer;
+}
+#potentialMatchesSection .smfCollapseNote {
+  max-width: 22em;
+  font-size: 12px;
+  line-height: 1.45;
+}
+#potentialMatchesSection button.smfRowToggle::before {
+  content: "▸";
+  display: inline-block;
+  margin-right: 0.4em;
+}
+#potentialMatchesSection button.smfRowToggle[aria-expanded="true"]::before {
+  content: "▾";
+}
+#potentialMatchesSection .smfReason {
+  margin-left: 0.6em;
+  font-style: italic;
+}
+#potentialMatchesSection tr.smfUnlikely:not(.smfExpanded) .smfDetails,
+#potentialMatchesSection tr.smfUnlikely:not(.smfExpanded) .matchSpan {
+  display: none;
+}
+#potentialMatchesSection tr.smfUnlikely:not(.smfExpanded) td {
+  padding-top: 0.3em;
+  padding-bottom: 0.3em;
+  font-size: 0.9em;
+  line-height: 1.35;
+}
+/* The buttons stay, side by side */
+#potentialMatchesSection tr.smfUnlikely:not(.smfExpanded) button.matchActionButton {
+  margin: 0 0.3em 0.2em 0;
+  padding: 0.3em 0.7em;
+  font-size: 0.85em;
+}
+#potentialMatchesSection tr.smfUnlikely:not(.smfExpanded) button.matchActionButton.btn-utility {
+  padding: 0;
+}
+#potentialMatchesSection #smfCounts {
+  margin: 0.3em 0.5em;
+  font-size: 0.95em;
+}
+/* Paler than a full year match, as with the partial location matches */
+#potentialMatchesSection td span.birthYearMatchSpan.partialYearMatch {
+  border-color: #ffe9a3;
+  background-color: #fff5d1;
+  color: #25422d;
+}
+#potentialMatchesSection td span.deathYearMatchSpan.partialYearMatch {
+  border-color: #e9e9e6;
+  background-color: #f8f8f5;
+  color: #25422d;
+}
+#potentialMatchesSection #smfCounts:not(:empty) {
+  padding: 0.3em 0.7em;
+  border: 2px solid #fcb815;
+  background: #fdf6e0;
+  color: #25422d;
+}
+
+/* In the middle of the screen for a moment, after the matches arrive */
+#smfToast {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 100000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 90vw;
+  padding: 0.6em 1.2em;
+  border: 1px solid #fcb815;
+  border-radius: 6px;
+  background: #fdf6e0;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  color: #25422d;
+  text-align: center;
+  transform: translate(-50%, -50%);
+  transition: opacity 0.4s ease;
+  pointer-events: none;
+}
+#smfToast .smfToastTitle {
+  font-weight: bold;
+}
+#smfToast.smfToastLeaving {
+  opacity: 0;
 }

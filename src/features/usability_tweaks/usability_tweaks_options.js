@@ -138,6 +138,13 @@ const usabilityTweaks = {
           label: "Put the focus in the First Name field.",
           defaultValue: false,
         },
+        {
+          id: "fillAddPersonForm",
+          type: OptionType.CHECKBOX,
+          label:
+            "Fill in the form from the page's address, e.g. Special:EditFamily?mFirstName=John&mLastNameAtBirth=Smith&mBirthDate=1850",
+          defaultValue: true,
+        },
       ],
     },
     {
@@ -258,6 +265,13 @@ const usabilityTweaks = {
           type: OptionType.CHECKBOX,
           label: "Add a button to the search page to save the form data to populate fields on the Add Person page.",
           defaultValue: false,
+        },
+        {
+          id: "addSearchedPersonButton",
+          type: OptionType.CHECKBOX,
+          label:
+            "Add an 'Add this person' button to search results, to open the Add an Unrelated Person page with the details filled in (needs 'Fill in the form from the page's address').",
+          defaultValue: true,
         },
         {
           id: "onlyMembers",
