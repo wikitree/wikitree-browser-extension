@@ -66,14 +66,11 @@ async function addCategoryTableButton() {
     onlyUnconnected.appendTo(personProfilesh2);
     onlyUnconnected.on("click", function (e) {
       e.preventDefault();
-      if ($(this).hasClass("active")) {
-        $(this).removeClass("active");
-        $(".peopleTable tr").show();
-      } else {
-        $(this).addClass("active");
-        $(".peopleTable tbody tr").hide();
-        $(".peopleTable tr[data-connected='0']").show();
-      }
+      // CSS hides the connected rows. The column filters set each row's inline
+      // display, so a class on the table lets both apply together.
+      const active = !$(this).hasClass("active");
+      $(this).toggleClass("active", active);
+      $(".peopleTable").toggleClass("onlyUnconnected", active);
     });
   });
 

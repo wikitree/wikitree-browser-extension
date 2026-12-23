@@ -315,6 +315,9 @@ h2 button.categoryTablesButton.small,
   margin-right: 5px;
   float: inline-end;
 }
+.peopleTable.onlyUnconnected tbody tr:not([data-connected="0"]) {
+  display: none !important;
+}
 #onlyUnconnected.active {
   background-color: forestgreen;
   color: white;

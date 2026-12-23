@@ -2829,6 +2829,7 @@ export async function getDegree2WithNuclear(degree2Ids, appId = WBE_MYC_APP_ID, 
     "Privacy",
     "DataStatus",
     "NoChildren",
+    "Connected",
     ...extraFields,
   ].join(",");
 
