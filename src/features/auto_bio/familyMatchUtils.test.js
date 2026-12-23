@@ -1,6 +1,7 @@
 /* familyMatchUtils reaches core/common through dateUtils, which reads chrome.runtime at
 import time, so the extension APIs have to exist before the module is loaded. */
 let updateRelations;
+let findRelation;
 let parseFamilyData;
 let createFamilyNarrative;
 let buildHouseholdTableFromHousehold;
@@ -17,7 +18,7 @@ beforeAll(async () => {
     },
     storage: { sync: { get: noop, set: noop }, local: { get: noop, set: noop } },
   };
-  ({ updateRelations, parseFamilyData, createFamilyNarrative } = await import("./familyMatchUtils.js"));
+  ({ updateRelations, findRelation, parseFamilyData, createFamilyNarrative } = await import("./familyMatchUtils.js"));
   ({ buildHouseholdTableFromHousehold } = await import("./censusTableUtils.js"));
 });
 
@@ -221,4 +222,16 @@ describe("createFamilyNarrative wording", () => {
     expect(narrative).not.toMatch(/ {2}/);
     expect(narrative).toContain("Mary (1) and John B (0)");
   });
+});
+
+test("findRelation copes with a relative who has no birth date", () => {
+  const previous = window.profilePerson;
+  const relative = (BirthDate) => ({ FirstName: "Leonard", LastNameAtBirth: "Haines", Gender: "Male", BirthDate });
+  window.profilePerson = { Siblings: { 1: relative(undefined), 2: relative("1875-00-00") } };
+  try {
+    const member = { Name: "Leonard Haines", FirstName: "Leonard", BirthYear: "1875" };
+    expect(() => findRelation(member)).not.toThrow();
+  } finally {
+    window.profilePerson = previous;
+  }
 });

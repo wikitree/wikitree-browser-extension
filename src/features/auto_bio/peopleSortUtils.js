@@ -16,15 +16,22 @@ export function sortPeopleByBirthDate(people) {
    * Adjusts the OrderBirthDate based on the DataStatus.BirthDate status.
    * If status is 'after', it moves the date immediately after the specified date.
    *
-   * @param {string} dateStr - The original OrderBirthDate in 'YYYY-MM-DD' format.
+   * A relative the API gives no birth date or decade for has no OrderBirthDate at all; that, an
+   * all-zero date and an unreadable one all count as unknown, and sort after every known date.
+   *
+   * @param {string|undefined} dateStr - The original OrderBirthDate in 'YYYY-MM-DD' format.
    * @param {string} status - The DataStatus.BirthDate status.
    * @returns {Object} An object containing adjusted year, month, and day as integers.
    */
   function adjustDate(dateStr, status) {
-    const [yearStr, monthStr, dayStr] = dateStr.split("-");
+    const [yearStr, monthStr, dayStr] = (dateStr || "").split("-");
     let year = parseInt(yearStr, 10);
-    let month = parseInt(monthStr, 10);
-    let day = parseInt(dayStr, 10);
+    let month = parseInt(monthStr, 10) || 0;
+    let day = parseInt(dayStr, 10) || 0;
+
+    if (!year) {
+      return { year: Number.MAX_SAFE_INTEGER, month: 0, day: 0 };
+    }
 
     if (status === "after") {
       if (month === 0 && day === 0) {

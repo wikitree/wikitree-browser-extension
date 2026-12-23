@@ -3980,7 +3980,7 @@ function getFamilyFromCitations() {
         newChild.FullName = lastNameCompare.Name;
       }
       newChild.BirthDate = getYYYYMMDD(aRef["Birth Date"]) || "0000-00-00";
-      newChild.OrderBirthDate = newChild.BirthDate.replace(/-/g, "");
+      newChild.OrderBirthDate = newChild.BirthDate;
       newChild.BirthLocation = aRef["Birth Place"];
       newChild.DeathDate = "0000-00-00";
       newChild.DeathLocation = "";

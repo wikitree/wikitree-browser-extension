@@ -356,7 +356,7 @@ export function findRelation(person) {
             if (person.BirthYear) {
               const isWithin = isWithinX(
                 person.BirthYear,
-                window.profilePerson[relation][key].BirthDate.slice(0, 4),
+                (window.profilePerson[relation][key].BirthDate || "0000-00-00").slice(0, 4),
                 5
               );
               if (!isWithin) {
