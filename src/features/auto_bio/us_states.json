@@ -3,27 +3,24 @@
     "name": "Alabama",
     "abbreviation": "AL",
     "admissionDate": "1819-12-14",
+    "becameUS": "1798-04-07",
     "former_name": "Alabama Territory",
     "former_names": {
       "Alabama Territory": {
-        "start": "1817-10-10",
+        "start": "1817-08-15",
         "end": "1819-12-14"
       },
       "Mississippi Territory": {
         "start": "1798-04-07",
-        "end": "1817-10-10"
+        "end": "1817-08-15"
       },
-      "West Florida (Spain)": {
-        "start": "1513-01-01",
-        "end": "1812-05-14"
-      },
-      "La Florida (Spain)": {
-        "start": "1513-01-01",
-        "end": "1794-12-31"
+      "Unorganized US Territory": {
+        "start": "1802-04-24",
+        "end": "1804-03-27"
       },
       "Georgia": {
         "start": "1776-07-04",
-        "end": "1803-12-31"
+        "end": "1802-04-24"
       },
       "South Carolina": {
         "start": "1776-07-04",
@@ -40,6 +37,14 @@
       "Province of Carolina": {
         "start": "1663-01-01",
         "end": "1669-07-20"
+      },
+      "West Florida (Spain)": {
+        "start": "1513-01-01",
+        "end": "1812-05-14"
+      },
+      "La Florida (Spain)": {
+        "start": "1513-01-01",
+        "end": "1794-12-31"
       }
     }
   },
@@ -47,6 +52,7 @@
     "name": "Alaska",
     "abbreviation": "AK",
     "admissionDate": "1959-01-03",
+    "becameUS": "1867-10-18",
     "former_name": "Territory of Alaska",
     "former_names": {
       "Alaska Territory": {
@@ -71,6 +77,7 @@
     "name": "Arizona",
     "abbreviation": "AZ",
     "admissionDate": "1912-02-14",
+    "becameUS": "1848-02-02",
     "former_name": "Arizona Territory",
     "former_names": {
       "Arizona Territory": {
@@ -111,23 +118,32 @@
     "name": "Arkansas",
     "abbreviation": "AR",
     "admissionDate": "1836-06-15",
+    "becameUS": "1803-04-30",
     "former_name": "Arkansas Territory",
     "former_names": {
       "Arkansaw Territory": {
-        "start": "1819-03-02",
+        "start": "1819-07-04",
         "end": "1836-06-15"
       },
       "Missouri Territory": {
-        "start": "1812-01-01",
-        "end": "1819-03-02"
+        "start": "1812-12-07",
+        "end": "1819-07-04"
       },
       "Louisiana Territory": {
         "start": "1805-07-04",
-        "end": "1812-06-04"
+        "end": "1812-12-07"
+      },
+      "District of Louisiana": {
+        "start": "1804-10-01",
+        "end": "1805-07-04"
+      },
+      "Louisiana Purchase": {
+        "start": "1803-04-30",
+        "end": "1804-10-01"
       },
       "La Louisiane fran\u00e7aise": {
         "start": "1800-10-30",
-        "end": "1803-10-03"
+        "end": "1803-04-30"
       },
       "Luisiana, Nueva Espa\u00f1a": {
         "start": "1762-11-13",
@@ -143,6 +159,7 @@
     "name": "California",
     "abbreviation": "CA",
     "admissionDate": "1850-09-09",
+    "becameUS": "1846-07-09",
     "former_name": "California Republic",
     "former_names": {
       "US Military Government": {
@@ -179,42 +196,69 @@
     "name": "Colorado",
     "abbreviation": "CO",
     "admissionDate": "1876-08-01",
+    "becameUS": "1803-04-30",
     "former_name": "Colorado Territory",
     "former_names": {
       "Colorado Territory": {
         "start": "1861-02-28",
         "end": "1876-08-01"
       },
-      "Unorganized US Territory": {
-        "start": "1821-08-10",
+      "Unorganized US Territory": [
+        {
+          "start": "1821-08-10",
+          "end": "1854-05-30"
+        },
+        {
+          "start": "1861-01-29",
+          "end": "1861-02-28"
+        }
+      ],
+      "Kansas Territory": {
+        "start": "1854-05-30",
+        "end": "1861-01-29"
+      },
+      "Nebraska Territory": {
+        "start": "1854-05-30",
+        "end": "1861-02-28"
+      },
+      "Utah Territory": {
+        "start": "1850-09-09",
+        "end": "1861-02-28"
+      },
+      "New Mexico Territory": {
+        "start": "1850-09-09",
         "end": "1861-02-28"
       },
       "Missouri Territory": {
-        "start": "1812-06-04",
+        "start": "1812-12-07",
         "end": "1821-08-10"
       },
       "Louisiana Territory": {
-        "start": "1804-07-04",
-        "end": "1812-06-04"
+        "start": "1805-07-04",
+        "end": "1812-12-07"
       },
-      "La Louisiane française": {
-        "start": "1800-10-30",
-        "end": "1803-04-30"
+      "District of Louisiana": {
+        "start": "1804-10-01",
+        "end": "1805-07-04"
       },
       "Louisiana Purchase": {
         "start": "1803-04-30",
-        "end": "1804-07-04"
+        "end": "1804-10-01"
       },
-      "Luisiana, Nueva España": {
+      "La Louisiane fran\u00e7aise": {
+        "start": "1800-10-30",
+        "end": "1803-04-30"
+      },
+      "Luisiana, Nueva Espa\u00f1a": {
         "start": "1762-11-13",
         "end": "1800-10-30"
       },
-      "Santa Fe de Nuevo México, Nueva España": {
-        "start": "1521-01-01",
+      "la Louisiane fran\u00e7aise, Nouvelle-France": {
+        "start": "1682-04-09",
         "end": "1762-11-12"
       },
-      "la Louisiane française, Nouvelle-France": {
-        "start": "1682-04-09",
+      "Santa Fe de Nuevo M\u00e9xico, Nueva Espa\u00f1a": {
+        "start": "1521-01-01",
         "end": "1762-11-12"
       }
     }
@@ -223,6 +267,7 @@
     "name": "Connecticut",
     "abbreviation": "CT",
     "admissionDate": "1788-01-09",
+    "becameUS": "1776-07-04",
     "former_name": "Connecticut Colony",
     "postRevolutionName": "State of Connecticut",
     "former_names": {
@@ -248,6 +293,7 @@
     "name": "Delaware",
     "abbreviation": "DE",
     "admissionDate": "1787-12-07",
+    "becameUS": "1776-07-04",
     "former_name": "Colony of Delaware",
     "postRevolutionName": "State of Delaware",
     "former_names": {
@@ -277,6 +323,7 @@
     "name": "Florida",
     "abbreviation": "FL",
     "admissionDate": "1845-03-03",
+    "becameUS": "1821-02-22",
     "former_name": "Florida Territory",
     "former_names": {
       "Florida Territory": {
@@ -309,6 +356,7 @@
     "name": "Georgia",
     "abbreviation": "GA",
     "admissionDate": "1788-01-02",
+    "becameUS": "1776-07-04",
     "former_name": "Province of Georgia",
     "postRevolutionName": "State of Georgia",
     "former_names": {
@@ -334,6 +382,7 @@
     "name": "Hawaii",
     "abbreviation": "HI",
     "admissionDate": "1959-08-21",
+    "becameUS": "1898-08-12",
     "former_name": "Territory of Hawaii",
     "former_names": {
       "Hawaii Territory": {
@@ -358,6 +407,7 @@
     "name": "Idaho",
     "abbreviation": "ID",
     "admissionDate": "1890-07-03",
+    "becameUS": "1846-06-15",
     "former_name": "Idaho Territory",
     "former_names": {
       "Idaho Territory": {
@@ -369,22 +419,22 @@
         "end": "1863-03-03"
       },
       "Oregon Territory": {
-        "start": "1849-03-03",
+        "start": "1848-08-14",
         "end": "1859-02-14"
       },
       "US Prov. Gov. of Oregon": {
         "start": "1843-05-02",
-        "end": "1849-03-03"
-      },
-      "Columbia District": {
-        "start": "1818-01-01",
-        "end": "1821-01-01"
+        "end": "1848-08-14"
       },
       "Columbia Department": {
         "start": "1821-01-01",
         "end": "1843-05-02"
       },
-      "Nueva España": {
+      "Columbia District": {
+        "start": "1818-01-01",
+        "end": "1821-01-01"
+      },
+      "Nueva Espa\u00f1a": {
         "start": "1775-01-01",
         "end": "1819-01-01"
       }
@@ -394,6 +444,7 @@
     "name": "Illinois",
     "abbreviation": "IL",
     "admissionDate": "1818-12-03",
+    "becameUS": "1783-09-03",
     "former_name": "Illinois Territory",
     "former_names": {
       "Illinois Territory": {
@@ -405,8 +456,12 @@
         "end": "1809-03-01"
       },
       "Northwest Territory": {
-        "start": "1783-09-03",
+        "start": "1787-07-13",
         "end": "1800-07-04"
+      },
+      "Unorganized US Territory": {
+        "start": "1783-09-03",
+        "end": "1787-07-13"
       },
       "Province of Quebec": {
         "start": "1763-02-10",
@@ -426,6 +481,7 @@
     "name": "Indiana",
     "abbreviation": "IN",
     "admissionDate": "1816-12-11",
+    "becameUS": "1783-09-03",
     "former_name": "Indiana Territory",
     "former_names": {
       "Indiana Territory": {
@@ -433,8 +489,12 @@
         "end": "1816-12-11"
       },
       "Northwest Territory": {
-        "start": "1783-09-03",
+        "start": "1787-07-13",
         "end": "1800-07-04"
+      },
+      "Unorganized US Territory": {
+        "start": "1783-09-03",
+        "end": "1787-07-13"
       },
       "Province of Quebec": {
         "start": "1763-02-10",
@@ -454,31 +514,36 @@
     "name": "Iowa",
     "abbreviation": "IA",
     "admissionDate": "1846-12-28",
+    "becameUS": "1803-04-30",
     "former_name": "Iowa Territory",
     "former_names": {
       "Iowa Territory": {
-        "start": "1838-07-04",
+        "start": "1838-07-03",
         "end": "1846-12-28"
       },
       "Wisconsin Territory": {
         "start": "1836-07-03",
-        "end": "1838-07-04"
+        "end": "1838-07-03"
       },
       "Michigan Territory": {
-        "start": "1834-01-01",
+        "start": "1834-06-28",
         "end": "1836-07-03"
       },
-      "US Unorganized Territory": {
-        "start": "1834-01-01",
-        "end": "1803-04-30"
+      "Unorganized US Territory": {
+        "start": "1821-08-10",
+        "end": "1834-06-28"
       },
       "Missouri Territory": {
-        "start": "1812-06-04",
+        "start": "1812-12-07",
         "end": "1821-08-10"
       },
       "Louisiana Territory": {
         "start": "1805-07-04",
-        "end": "1812-06-04"
+        "end": "1812-12-07"
+      },
+      "District of Louisiana": {
+        "start": "1804-10-01",
+        "end": "1805-07-04"
       },
       "Louisiana Purchase": {
         "start": "1803-04-30",
@@ -506,15 +571,32 @@
     "name": "Kansas",
     "abbreviation": "KS",
     "admissionDate": "1861-01-29",
+    "becameUS": "1803-04-30",
     "former_name": "Kansas Territory",
     "former_names": {
       "Kansas Territory": {
         "start": "1854-05-30",
         "end": "1861-01-29"
       },
-      "Louisiana Territory": {
-        "start": "1803-04-30",
+      "Unorganized US Territory": {
+        "start": "1821-08-10",
         "end": "1854-05-30"
+      },
+      "Missouri Territory": {
+        "start": "1812-12-07",
+        "end": "1821-08-10"
+      },
+      "Louisiana Territory": {
+        "start": "1805-07-04",
+        "end": "1812-12-07"
+      },
+      "District of Louisiana": {
+        "start": "1804-10-01",
+        "end": "1805-07-04"
+      },
+      "Louisiana Purchase": {
+        "start": "1803-04-30",
+        "end": "1804-10-01"
       },
       "La Louisiane fran\u00e7aise": {
         "start": "1800-10-30",
@@ -534,27 +616,36 @@
     "name": "Kentucky",
     "abbreviation": "KY",
     "admissionDate": "1792-06-01",
+    "becameUS": "1776-07-04",
     "former_name": "Virginia",
     "former_names": {
-      "Indian Reserve": {
-        "start": "1763-02-10",
-        "end": "1783-01-01"
+      "District of Kentucky, Virginia": {
+        "start": "1782-08-01",
+        "end": "1792-06-01"
       },
-      "Fincastle County, Virginia": {
-        "start": "1772-01-01",
-        "end": "1776-07-04"
+      "Virginia": {
+        "start": "1780-11-01",
+        "end": "1782-08-01"
+      },
+      "Kentucky County, Virginia": {
+        "start": "1776-12-31",
+        "end": "1780-11-01"
       },
       "Transylvania Colony": {
         "start": "1775-01-01",
         "end": "1776-01-01"
       },
-      "Kentucky County, Virginia": {
-        "start": "1776-12-31",
-        "end": "1792-06-01"
+      "Fincastle County, Virginia": {
+        "start": "1772-01-01",
+        "end": "1776-07-04"
       },
       "Botetourt County, Virginia": {
         "start": "1770-01-01",
         "end": "1771-01-01"
+      },
+      "Indian Reserve": {
+        "start": "1763-02-10",
+        "end": "1776-07-04"
       },
       "Augusta County, Virginia": {
         "start": "1738-01-01",
@@ -570,6 +661,7 @@
     "name": "Louisiana",
     "abbreviation": "LA",
     "admissionDate": "1812-04-30",
+    "becameUS": "1803-04-30",
     "former_name": "Territory of Orleans",
     "former_names": {
       "Territory of Orleans": {
@@ -618,6 +710,7 @@
     "name": "Maine",
     "abbreviation": "ME",
     "admissionDate": "1820-03-15",
+    "becameUS": "1776-07-04",
     "former_name": "Massachusetts (District of Maine)",
     "notes": "Maine was part of Massachusetts until 1820. It was admitted as a free state as part of the Missouri Compromise. It was the Province of Maine (1776-07-04 -- 1780-10-25), then the District of Maine (1780-10-25 -- 1820-03-15) (both within Massachusetts)",
     "former_names": {
@@ -659,6 +752,7 @@
     "name": "Maryland",
     "abbreviation": "MD",
     "admissionDate": "1788-04-28",
+    "becameUS": "1776-07-04",
     "former_name": "Province of Maryland",
     "postRevolutionName": "State of Maryland",
     "former_names": {
@@ -676,6 +770,7 @@
     "name": "Massachusetts",
     "abbreviation": "MA",
     "admissionDate": "1788-02-06",
+    "becameUS": "1776-07-04",
     "former_name": "Province of Massachusetts Bay",
     "postRevolutionName": "Commonwealth of Massachusetts",
     "former_names": {
@@ -709,6 +804,7 @@
     "name": "Michigan",
     "abbreviation": "MI",
     "admissionDate": "1837-01-26",
+    "becameUS": "1783-09-03",
     "former_name": "Michigan Territory",
     "former_names": {
       "Michigan Territory": {
@@ -722,6 +818,10 @@
       "Northwest Territory, United States": {
         "start": "1787-07-13",
         "end": "1803-03-01"
+      },
+      "Unorganized US Territory": {
+        "start": "1783-09-03",
+        "end": "1787-07-13"
       },
       "Province of Quebec": {
         "start": "1763-02-10",
@@ -737,34 +837,61 @@
     "name": "Minnesota",
     "abbreviation": "MN",
     "admissionDate": "1858-05-11",
+    "becameUS": "1783-09-03",
     "former_name": "Minnesota Territory",
     "former_names": {
       "Minnesota Territory": {
         "start": "1849-03-03",
         "end": "1858-05-11"
       },
-      "Unorganized US Territory": {
-        "start": "1846-12-28",
-        "end": "1849-03-03"
-      },
+      "Unorganized US Territory": [
+        {
+          "start": "1783-09-03",
+          "end": "1787-07-13"
+        },
+        {
+          "start": "1821-08-10",
+          "end": "1834-06-28"
+        },
+        {
+          "start": "1846-12-28",
+          "end": "1849-03-03"
+        }
+      ],
       "Iowa Territory": {
-        "start": "1838-07-04",
+        "start": "1838-07-03",
         "end": "1846-12-28"
       },
       "Wisconsin Territory": {
         "start": "1836-07-03",
-        "end": "1846-12-28"
+        "end": "1848-05-29"
       },
       "Michigan Territory": {
         "start": "1818-12-03",
         "end": "1836-07-03"
       },
+      "Missouri Territory": {
+        "start": "1812-12-07",
+        "end": "1821-08-10"
+      },
       "Illinois Territory": {
         "start": "1809-03-01",
         "end": "1818-12-03"
       },
-      "Indiana Territory": {
+      "Louisiana Territory": {
+        "start": "1805-07-04",
+        "end": "1812-12-07"
+      },
+      "District of Louisiana": {
+        "start": "1804-10-01",
+        "end": "1805-07-04"
+      },
+      "Louisiana Purchase": {
         "start": "1803-04-30",
+        "end": "1804-10-01"
+      },
+      "Indiana Territory": {
+        "start": "1800-07-04",
         "end": "1809-03-01"
       },
       "Northwest Territory": {
@@ -775,6 +902,10 @@
         "start": "1763-01-01",
         "end": "1783-01-01"
       },
+      "Luisiana, Nueva Espa\u00f1a": {
+        "start": "1762-11-13",
+        "end": "1783-07-13"
+      },
       "La Louisiane fran\u00e7aise": {
         "start": "1717-01-01",
         "end": "1762-11-13"
@@ -782,10 +913,6 @@
       "Pays des Illinois, Nouvelle-France": {
         "start": "1673-01-01",
         "end": "1717-01-01"
-      },
-      "Luisiana, Nueva Espa\u00f1a": {
-        "start": "1762-11-13",
-        "end": "1783-07-13"
       }
     }
   },
@@ -793,6 +920,7 @@
     "name": "Mississippi",
     "abbreviation": "MS",
     "admissionDate": "1817-12-10",
+    "becameUS": "1776-07-04",
     "former_name": "Mississippi Territory",
     "former_names": {
       "Mississippi Territory": {
@@ -815,9 +943,17 @@
         "start": "1712-01-01",
         "end": "1776-07-04"
       },
+      "Unorganized US Territory": {
+        "start": "1802-04-24",
+        "end": "1804-03-27"
+      },
       "Georgia": {
+        "start": "1776-07-04",
+        "end": "1802-04-24"
+      },
+      "Province of Georgia": {
         "start": "1732-06-09",
-        "end": "1704-07-04"
+        "end": "1776-07-04"
       },
       "La Florida (Spain)": {
         "start": "1513-01-01",
@@ -829,15 +965,24 @@
     "name": "Missouri",
     "abbreviation": "MO",
     "admissionDate": "1821-08-10",
+    "becameUS": "1803-04-30",
     "former_name": "Missouri Territory",
     "former_names": {
       "Missouri Territory": {
-        "start": "1812-06-04",
+        "start": "1812-12-07",
         "end": "1821-08-10"
       },
       "Louisiana Territory": {
         "start": "1805-07-04",
-        "end": "1812-06-04"
+        "end": "1812-12-07"
+      },
+      "District of Louisiana": {
+        "start": "1804-10-01",
+        "end": "1805-07-04"
+      },
+      "Louisiana Purchase": {
+        "start": "1803-04-30",
+        "end": "1804-10-01"
       },
       "La Louisiane fran\u00e7aise": {
         "start": "1800-10-30",
@@ -857,31 +1002,40 @@
     "name": "Montana",
     "abbreviation": "MT",
     "admissionDate": "1889-11-08",
+    "becameUS": "1803-04-30",
     "former_name": "Montana Territory",
     "former_names": {
       "Montana Territory": {
-        "start": "1864-05-28",
+        "start": "1864-05-26",
         "end": "1889-11-08"
+      },
+      "Idaho Territory": {
+        "start": "1863-03-03",
+        "end": "1864-05-26"
       },
       "Dakota Territory": {
         "start": "1861-03-02",
-        "end": "1864-05-28"
+        "end": "1863-03-03"
       },
       "Nebraska Territory": {
         "start": "1854-05-30",
-        "end": "1867-03-01"
+        "end": "1861-03-02"
       },
       "Washington Territory": {
         "start": "1853-03-02",
-        "end": "1863-03-02"
+        "end": "1863-03-03"
       },
       "Oregon Territory": {
-        "start": "1849-03-03",
+        "start": "1848-08-14",
         "end": "1859-02-14"
       },
       "US Prov. Gov. of Oregon": {
         "start": "1843-05-02",
-        "end": "1849-03-02"
+        "end": "1848-08-14"
+      },
+      "Unorganized US Territory": {
+        "start": "1821-08-10",
+        "end": "1854-05-30"
       },
       "Columbia Department": {
         "start": "1821-01-01",
@@ -891,17 +1045,29 @@
         "start": "1818-01-01",
         "end": "1821-01-01"
       },
-      "Nueva España": {
-        "start": "1775-01-01",
-        "end": "1819-01-01"
+      "Missouri Territory": {
+        "start": "1812-12-07",
+        "end": "1821-08-10"
       },
       "Louisiana Territory": {
+        "start": "1805-07-04",
+        "end": "1812-12-07"
+      },
+      "District of Louisiana": {
+        "start": "1804-10-01",
+        "end": "1805-07-04"
+      },
+      "Louisiana Purchase": {
         "start": "1803-04-30",
-        "end": "1854-05-30"
+        "end": "1804-10-01"
       },
       "La Louisiane fran\u00e7aise": {
         "start": "1777-01-01",
-        "end": "1803-01-01"
+        "end": "1803-04-30"
+      },
+      "Nueva Espa\u00f1a": {
+        "start": "1775-01-01",
+        "end": "1819-01-01"
       },
       "Luisiana, Nueva Espa\u00f1a": {
         "start": "1762-11-13",
@@ -917,23 +1083,40 @@
     "name": "Nebraska",
     "abbreviation": "NE",
     "admissionDate": "1867-03-01",
+    "becameUS": "1803-04-30",
     "former_name": "Nebraska Territory",
     "former_names": {
       "Nebraska Territory": {
         "start": "1854-05-30",
         "end": "1867-03-01"
       },
-      "Louisiana Territory": {
-        "start": "1803-04-30",
+      "Unorganized US Territory": {
+        "start": "1821-08-10",
         "end": "1854-05-30"
       },
-      "La Louisiane fran\u00e7aise": {
-        "start": "1717-01-01",
-        "end": "1803-01-01"
+      "Missouri Territory": {
+        "start": "1812-12-07",
+        "end": "1821-08-10"
+      },
+      "Louisiana Territory": {
+        "start": "1805-07-04",
+        "end": "1812-12-07"
+      },
+      "District of Louisiana": {
+        "start": "1804-10-01",
+        "end": "1805-07-04"
+      },
+      "Louisiana Purchase": {
+        "start": "1803-04-30",
+        "end": "1804-10-01"
       },
       "Luisiana, Nueva Espa\u00f1a": {
         "start": "1762-11-13",
         "end": "1800-10-30"
+      },
+      "La Louisiane fran\u00e7aise": {
+        "start": "1717-01-01",
+        "end": "1803-04-30"
       },
       "la Louisiane fran\u00e7aise, Nouvelle-France": {
         "start": "1682-04-09",
@@ -945,6 +1128,7 @@
     "name": "Nevada",
     "abbreviation": "NV",
     "admissionDate": "1864-10-31",
+    "becameUS": "1848-02-02",
     "former_name": "Nevada Territory",
     "former_names": {
       "Nevada Territory": {
@@ -981,6 +1165,7 @@
     "name": "New Hampshire",
     "abbreviation": "NH",
     "admissionDate": "1788-06-21",
+    "becameUS": "1776-07-04",
     "former_name": "Province of New Hampshire",
     "postRevolutionName": "State of New Hampshire",
     "former_names": {
@@ -1013,7 +1198,8 @@
   {
     "name": "New Jersey",
     "abbreviation": "NJ",
-    "admissionDate": "1787-12-12",
+    "admissionDate": "1787-12-18",
+    "becameUS": "1776-07-04",
     "former_name": "Province of New Jersey",
     "postRevolutionName": "State of New Jersey",
     "former_names": {
@@ -1051,6 +1237,7 @@
     "name": "New Mexico",
     "abbreviation": "NM",
     "admissionDate": "1912-01-06",
+    "becameUS": "1846-09-22",
     "former_name": "New Mexico Territory",
     "former_names": {
       "New Mexico Territory": {
@@ -1083,6 +1270,7 @@
     "name": "New York",
     "abbreviation": "NY",
     "admissionDate": "1788-07-26",
+    "becameUS": "1776-07-04",
     "former_name": "Province of New York",
     "postRevolutionName": "State of New York",
     "former_names": {
@@ -1108,6 +1296,7 @@
     "name": "North Carolina",
     "abbreviation": "NC",
     "admissionDate": "1789-11-21",
+    "becameUS": "1776-07-04",
     "former_name": "Province of North Carolina",
     "postRevolutionName": "State of North Carolina",
     "former_names": {
@@ -1145,59 +1334,70 @@
     "name": "North Dakota",
     "abbreviation": "ND",
     "admissionDate": "1889-11-02",
+    "becameUS": "1803-04-30",
     "former_name": "Dakota Territory",
     "former_names": {
       "Dakota Territory": {
         "start": "1861-03-02",
         "end": "1889-11-02"
       },
+      "Unorganized US Territory": [
+        {
+          "start": "1821-08-10",
+          "end": "1854-05-30"
+        },
+        {
+          "start": "1858-05-11",
+          "end": "1861-03-02"
+        }
+      ],
       "Nebraska Territory": {
         "start": "1854-05-30",
-        "end": "1867-03-01"
-      },
-      "Louisiana Territory": {
-        "start": "1803-04-30",
-        "end": "1854-05-30"
+        "end": "1861-03-02"
       },
       "Minnesota Territory": {
-        "end": "1858-05-11",
-        "start": "1849-03-03"
+        "start": "1849-03-03",
+        "end": "1858-05-11"
       },
       "Iowa Territory": {
-        "end": "1846-12-28",
-        "start": "1838-07-04"
+        "start": "1838-07-03",
+        "end": "1846-12-28"
       },
       "Wisconsin Territory": {
-        "end": "1838-07-04",
-        "start": "1836-07-03"
+        "start": "1836-07-03",
+        "end": "1838-07-03"
       },
       "Michigan Territory": {
-        "end": "1836-07-03",
-        "start": "1818-12-03"
+        "start": "1834-06-28",
+        "end": "1836-07-03"
       },
-      "Illinois Territory": {
-        "end": "1818-12-03",
-        "start": "1809-03-01"
+      "Missouri Territory": {
+        "start": "1812-12-07",
+        "end": "1821-08-10"
       },
-      "Indiana Territory": {
-        "end": "1809-03-01",
-        "start": "1803-04-30"
+      "Louisiana Territory": {
+        "start": "1805-07-04",
+        "end": "1812-12-07"
       },
-      "Northwest Territory": {
-        "start": "1787-07-13",
-        "end": "1800-07-04"
+      "District of Louisiana": {
+        "start": "1804-10-01",
+        "end": "1805-07-04"
+      },
+      "Louisiana Purchase": {
+        "start": "1803-04-30",
+        "end": "1804-10-01"
       },
       "Province of Quebec": {
         "end": "1783-07-13",
         "start": "1763-01-01"
       },
-      "La Louisiane fran\u00e7aise": {
-        "end": "1803-01-01",
-        "start": "1717-01-01"
-      },
       "Luisiana, Nueva Espa\u00f1a": {
         "end": "1800-10-30",
         "start": "1762-11-13"
+      },
+      "La Louisiane fran\u00e7aise": {
+        "start": "1717-01-01",
+        "end": "1803-04-30"
       },
       "la Louisiane fran\u00e7aise, Nouvelle-France": {
         "end": "1762-11-12",
@@ -1213,11 +1413,16 @@
     "name": "Ohio",
     "abbreviation": "OH",
     "admissionDate": "1803-03-01",
+    "becameUS": "1783-09-03",
     "former_name": "Northwest Territory",
     "former_names": {
       "Northwest Territory": {
-        "start": "1783-07-13",
-        "end": "1803-02-19"
+        "start": "1787-07-13",
+        "end": "1803-03-01"
+      },
+      "Unorganized US Territory": {
+        "start": "1783-09-03",
+        "end": "1787-07-13"
       },
       "Province of Quebec": {
         "start": "1763-01-01",
@@ -1237,6 +1442,7 @@
     "name": "Oklahoma",
     "abbreviation": "OK",
     "admissionDate": "1907-11-16",
+    "becameUS": "1803-04-30",
     "former_name": "Oklahoma Territory",
     "former_names": {
       "Oklahoma Territory": {
@@ -1256,28 +1462,40 @@
         "end": "1845-12-29"
       },
       "Indian Territory": {
-        "end": "1890-05-02",
-        "start": "1834-06-30"
+        "start": "1834-06-30",
+        "end": "1907-11-16"
+      },
+      "Estados Unidos Mexicanos": {
+        "end": "1835-10-23",
+        "start": "1824-11-01"
       },
       "Unorganized US Territory": {
-        "end": "1834-06-30",
-        "start": "1824-11-15"
+        "start": "1824-05-26",
+        "end": "1834-06-30"
+      },
+      "Imperio Mexicano": {
+        "start": "1821-09-28",
+        "end": "1823-03-19"
       },
       "Arkansaw Territory": {
-        "end": "1824-11-15",
-        "start": "1819-03-02"
+        "start": "1819-07-04",
+        "end": "1824-05-26"
       },
       "Missouri Territory": {
-        "end": "1819-03-02",
-        "start": "1812-06-04"
+        "start": "1812-12-07",
+        "end": "1819-07-04"
       },
       "Louisiana Territory": {
-        "end": "1812-06-04",
-        "start": "1805-07-04"
+        "start": "1805-07-04",
+        "end": "1812-12-07"
+      },
+      "District of Louisiana": {
+        "start": "1804-10-01",
+        "end": "1805-07-04"
       },
       "Louisiana Purchase": {
-        "end": "1805-07-04",
-        "start": "1803-04-30"
+        "start": "1803-04-30",
+        "end": "1804-10-01"
       },
       "La Louisiane fran\u00e7aise": {
         "end": "1803-04-30",
@@ -1286,14 +1504,6 @@
       "Luisiana, Nueva Espa\u00f1a": {
         "end": "1800-10-30",
         "start": "1762-11-13"
-      },
-      "Estados Unidos Mexicanos": {
-        "end": "1835-10-23",
-        "start": "1824-11-01"
-      },
-      "Imperio Mexicano": {
-        "start": "1821-09-28",
-        "end": "1823-03-19"
       },
       "Santa Fe de Nuevo M\u00e9xico, Nueva Espa\u00f1a": {
         "end": "1821-09-27",
@@ -1305,6 +1515,7 @@
     "name": "Oregon",
     "abbreviation": "OR",
     "admissionDate": "1859-02-14",
+    "becameUS": "1846-06-15",
     "former_name": "Oregon Territory",
     "former_names": {
       "Oregon Territory": {
@@ -1312,8 +1523,8 @@
         "end": "1859-02-14"
       },
       "Prov. Gov. of Oregon": {
-        "end": "1849-03-03",
-        "start": "1843-05-02"
+        "start": "1843-05-02",
+        "end": "1848-08-14"
       },
       "Oregon Country": {
         "end": "1843-05-02",
@@ -1327,7 +1538,7 @@
         "end": "1818-01-01",
         "start": "1813-01-01"
       },
-      "Nueva España": {
+      "Nueva Espa\u00f1a": {
         "start": "1775-01-01",
         "end": "1819-01-01"
       }
@@ -1337,6 +1548,7 @@
     "name": "Pennsylvania",
     "abbreviation": "PA",
     "admissionDate": "1787-12-12",
+    "becameUS": "1776-07-04",
     "former_name": "Province of Pennsylvania",
     "postRevolutionName": "Commonwealth of Pennsylvania",
     "former_names": {
@@ -1366,6 +1578,7 @@
     "name": "Rhode Island",
     "abbreviation": "RI",
     "admissionDate": "1790-05-29",
+    "becameUS": "1776-07-04",
     "former_name": "Colony of Rhode Island and Providence Plantations",
     "postRevolutionName": "State of Rhode Island and Providence Plantations",
     "former_names": {
@@ -1407,6 +1620,7 @@
     "name": "South Carolina",
     "abbreviation": "SC",
     "admissionDate": "1788-05-23",
+    "becameUS": "1776-07-04",
     "former_name": "Province of South Carolina",
     "postRevolutionName": "State of South Carolina",
     "former_names": {
@@ -1432,67 +1646,78 @@
     "name": "South Dakota",
     "abbreviation": "SD",
     "admissionDate": "1889-11-02",
+    "becameUS": "1803-04-30",
     "former_name": "Dakota Territory",
     "former_names": {
       "Dakota Territory": {
         "start": "1861-03-02",
         "end": "1889-11-02"
       },
+      "Unorganized US Territory": [
+        {
+          "start": "1821-08-10",
+          "end": "1854-05-30"
+        },
+        {
+          "start": "1858-05-11",
+          "end": "1861-03-02"
+        }
+      ],
+      "Nebraska Territory": {
+        "start": "1854-05-30",
+        "end": "1861-03-02"
+      },
       "Minnesota Territory": {
         "start": "1849-03-03",
         "end": "1858-05-11"
       },
       "Iowa Territory": {
-        "start": "1838-07-04",
+        "start": "1838-07-03",
         "end": "1846-12-28"
       },
       "Wisconsin Territory": {
         "start": "1836-07-03",
-        "end": "1838-07-04"
+        "end": "1838-07-03"
       },
       "Michigan Territory": {
-        "start": "1818-12-03",
+        "start": "1834-06-28",
         "end": "1836-07-03"
       },
-      "Illinois Territory": {
-        "start": "1809-03-01",
-        "end": "1818-12-03"
+      "Missouri Territory": {
+        "start": "1812-12-07",
+        "end": "1821-08-10"
       },
-      "Indiana Territory": {
+      "Louisiana Territory": {
+        "start": "1805-07-04",
+        "end": "1812-12-07"
+      },
+      "District of Louisiana": {
+        "start": "1804-10-01",
+        "end": "1805-07-04"
+      },
+      "Louisiana Purchase": {
         "start": "1803-04-30",
-        "end": "1809-03-01"
-      },
-      "Northwest Territory": {
-        "start": "1783-07-13",
-        "end": "1800-07-04"
+        "end": "1804-10-01"
       },
       "Province of Quebec": {
         "start": "1763-01-01",
         "end": "1783-01-01"
       },
-      "Pays des Illinois, Nouvelle-France": {
-        "start": "1673-01-01",
-        "end": "1717-01-01"
-      },
-      "Nebraska Territory": {
-        "end": "1867-03-01",
-        "start": "1854-05-30"
-      },
-      "Louisiana Territory": {
-        "end": "1854-05-30",
-        "start": "1803-04-30"
+      "Luisiana, Nueva Espa\u00f1a": {
+        "end": "1800-10-30",
+        "start": "1762-11-13"
       },
       "La Louisiane fran\u00e7aise": {
         "end": "1803-04-30",
         "start": "1717-01-01"
       },
-      "Luisiana, Nueva Espa\u00f1a": {
-        "end": "1800-10-30",
-        "start": "1762-11-13"
-      },
       "la Louisiane fran\u00e7aise, Nouvelle-France": {
         "end": "1762-11-12",
         "start": "1682-04-09"
+      },
+      "Pays des Illinois, Nouvelle-France": {
+        "start": "1673-01-01",
+        "end": "1717-01-01"
       }
     }
   },
@@ -1500,6 +1725,7 @@
     "name": "Tennessee",
     "abbreviation": "TN",
     "admissionDate": "1796-06-01",
+    "becameUS": "1776-07-04",
     "former_name": "Southwest Territory",
     "former_names": {
       "Southwest Territory": {
@@ -1510,9 +1736,13 @@
         "end": "1788-08-23",
         "start": "1784-08-23"
       },
-      "Washington District": {
-        "end": "1784-08-23",
-        "start": "1776-11-01"
+      "Washington District, North Carolina": {
+        "start": "1776-11-01",
+        "end": "1777-12-24"
+      },
+      "North Carolina": {
+        "start": "1776-07-04",
+        "end": "1790-05-26"
       },
       "Watauga Association": {
         "end": "1776-11-01",
@@ -1520,7 +1750,7 @@
       },
       "Indian Reserve": {
         "start": "1763-02-10",
-        "end": "1783-09-03"
+        "end": "1776-07-04"
       },
       "La Louisiane fran\u00e7aise": {
         "start": "1717-01-01",
@@ -1536,6 +1766,7 @@
     "name": "Texas",
     "abbreviation": "TX",
     "admissionDate": "1845-12-29",
+    "becameUS": "1845-12-29",
     "former_name": "Republic of Texas",
     "former_names": {
       "Republic of Texas": {
@@ -1568,6 +1799,7 @@
     "name": "Utah",
     "abbreviation": "UT",
     "admissionDate": "1896-01-04",
+    "becameUS": "1848-02-02",
     "former_name": "Utah Territory",
     "former_names": {
       "Utah Territory ": {
@@ -1608,6 +1840,7 @@
     "name": "Vermont",
     "abbreviation": "VT",
     "admissionDate": "1791-03-04",
+    "becameUS": "1791-03-04",
     "former_name": "Vermont Republic",
     "former_names": {
       "Vermont Republic": {
@@ -1632,6 +1865,7 @@
     "name": "Virginia",
     "abbreviation": "VA",
     "admissionDate": "1788-06-25",
+    "becameUS": "1776-07-04",
     "former_name": "Colony of Virginia",
     "postRevolutionName": "Commonwealth of Virginia",
     "former_names": {
@@ -1653,6 +1887,7 @@
     "name": "Washington",
     "abbreviation": "WA",
     "admissionDate": "1889-11-11",
+    "becameUS": "1846-06-15",
     "former_name": "Washington Territory",
     "former_names": {
       "Washington Territory": {
@@ -1664,8 +1899,8 @@
         "end": "1853-03-02"
       },
       "US Prov. Gov. of Oregon": {
-        "end": "1849-03-03",
-        "start": "1843-05-02"
+        "start": "1843-05-02",
+        "end": "1848-08-14"
       },
       "Columbia Department": {
         "start": "1821-01-01",
@@ -1675,7 +1910,7 @@
         "start": "1818-01-01",
         "end": "1821-01-01"
       },
-      "Nueva España": {
+      "Nueva Espa\u00f1a": {
         "start": "1775-01-01",
         "end": "1819-01-01"
       }
@@ -1685,11 +1920,16 @@
     "name": "West Virginia",
     "abbreviation": "WV",
     "admissionDate": "1863-06-20",
+    "becameUS": "1776-07-04",
     "former_name": "Virginia",
     "former_names": {
+      "Virginia": {
+        "start": "1788-06-25",
+        "end": "1863-06-20"
+      },
       "Commonwealth of Virginia": {
         "start": "1776-06-29",
-        "end": "1863-06-20"
+        "end": "1788-06-25"
       },
       "Colony of Virginia": {
         "end": "1776-06-29",
@@ -1705,10 +1945,11 @@
     "name": "Wisconsin",
     "abbreviation": "WI",
     "admissionDate": "1848-05-29",
+    "becameUS": "1783-09-03",
     "former_name": "Wisconsin Territory",
     "former_names": {
       "Wisconsin Territory ": {
-        "start": "1836-07-04",
+        "start": "1836-07-03",
         "end": "1848-05-29"
       },
       "Michigan Territory": {
@@ -1720,12 +1961,16 @@
         "end": "1818-12-03"
       },
       "Indiana Territory": {
-        "start": "1803-04-30",
+        "start": "1800-07-04",
         "end": "1809-03-01"
       },
       "Northwest Territory": {
-        "start": "1783-07-13",
+        "start": "1787-07-13",
         "end": "1800-07-04"
+      },
+      "Unorganized US Territory": {
+        "start": "1783-09-03",
+        "end": "1787-07-13"
       },
       "Province of Quebec": {
         "start": "1763-01-01",
@@ -1745,39 +1990,50 @@
     "name": "Wyoming",
     "abbreviation": "WY",
     "admissionDate": "1890-07-10",
+    "becameUS": "1803-04-30",
     "former_name": "Wyoming Territory",
     "former_names": {
       "Wyoming Territory": {
         "start": "1868-07-25",
         "end": "1890-07-10"
       },
+      "Dakota Territory": [
+        {
+          "start": "1861-03-02",
+          "end": "1863-03-03"
+        },
+        {
+          "start": "1864-05-26",
+          "end": "1868-07-25"
+        }
+      ],
+      "Idaho Territory": {
+        "start": "1863-03-03",
+        "end": "1868-07-25"
+      },
       "Washington Territory": {
-        "start": "1853-03-02",
-        "end": "1863-03-02"
+        "start": "1859-02-14",
+        "end": "1863-03-03"
+      },
+      "Nebraska Territory": {
+        "start": "1854-05-30",
+        "end": "1863-03-03"
+      },
+      "Utah Territory": {
+        "start": "1850-09-09",
+        "end": "1868-07-25"
       },
       "Oregon Territory": {
         "start": "1848-08-14",
-        "end": "1853-03-02"
-      },
-      "US Prov. Gov. of Oregon": {
-        "start": "1849-03-03",
-        "end": "1843-05-02"
-      },
-      "Columbia Department": {
-        "start": "1821-01-01",
-        "end": "1843-05-02"
-      },
-      "Columbia District": {
-        "start": "1818-01-01",
-        "end": "1821-01-01"
-      },
-      "Nueva España": {
-        "start": "1521-01-01",
-        "end": "1819-01-01"
+        "end": "1859-02-14"
       },
       "Las Californias, 2nd Estados Unidos Mexicano": {
         "end": "1848-02-02",
         "start": "1846-08-22"
+      },
+      "US Prov. Gov. of Oregon": {
+        "start": "1843-05-02",
+        "end": "1848-08-14"
       },
       "Las Californias, Rep\u00fablica Centralista de M\u00e9xico. ": {
         "end": "1846-08-22",
@@ -1791,37 +2047,49 @@
         "end": "1823-03-19",
         "start": "1821-09-28"
       },
+      "Unorganized US Territory": {
+        "start": "1821-08-10",
+        "end": "1854-05-30"
+      },
+      "Columbia Department": {
+        "start": "1821-01-01",
+        "end": "1843-05-02"
+      },
+      "Columbia District": {
+        "start": "1818-01-01",
+        "end": "1821-01-01"
+      },
+      "Missouri Territory": {
+        "start": "1812-12-07",
+        "end": "1821-08-10"
+      },
+      "Louisiana Territory": {
+        "start": "1805-07-04",
+        "end": "1812-12-07"
+      },
+      "District of Louisiana": {
+        "start": "1804-10-01",
+        "end": "1805-07-04"
+      },
       "Alta California, Nueva Espa\u00f1a": {
         "end": "1821-09-27",
         "start": "1804-01-01"
+      },
+      "Louisiana Purchase": {
+        "start": "1803-04-30",
+        "end": "1804-10-01"
+      },
+      "La Louisiane fran\u00e7aise": {
+        "end": "1803-04-30",
+        "start": "1800-10-30"
       },
       "Las Californias, Nueva Espa\u00f1a": {
         "end": "1804-01-01",
         "start": "1767-01-01"
       },
-      "Idaho Territory": {
-        "end": "1864-07-03",
-        "start": "1863-03-02"
-      },
-      "Dakota Territory": {
-        "end": "1863-03-02",
-        "start": "1861-03-02"
-      },
-      "Nebraska Territory": {
-        "end": "1861-01-01",
-        "start": "1854-05-30"
-      },
-      "Unorganized US Territory": {
-        "end": "1854-05-30",
-        "start": "1804-10-01"
-      },
-      "Louisiana Purchase": {
-        "end": "1804-10-01",
-        "start": "1803-04-30"
-      },
-      "La Louisiane fran\u00e7aise": {
-        "end": "1803-04-30",
-        "start": "1800-10-30"
+      "Nueva Espa\u00f1a": {
+        "start": "1521-01-01",
+        "end": "1819-01-01"
       }
     }
   }

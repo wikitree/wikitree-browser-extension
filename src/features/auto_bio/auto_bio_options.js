@@ -581,7 +581,7 @@ const autoBio = {
           id: "checkUS",
           type: OptionType.CHECKBOX,
           label:
-            "Remove 'United States' before the state joined the Union (and change the state name to its pre-Union name where applicable). Add 'United States' if it's missing.",
+            "Remove 'United States' before the place was part of the United States, and change the state name to the name it had before statehood (e.g. 'Hawaii Territory, United States'). Add 'United States' if it's missing.",
           defaultValue: true,
         },
         {
