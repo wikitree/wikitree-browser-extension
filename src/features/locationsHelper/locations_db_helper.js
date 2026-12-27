@@ -167,40 +167,141 @@ export async function clearAllPlaces() {
 /**
  * Remove all records that were loaded from the given dataset. Records loaded before datasets were recorded
  * (DB_VERSION < 4) have no ds; they came from single-country datasets, so for those we go by their country.
+ *
+ * A large dataset (e.g. DE, over a million records) is far too slow to remove one record at a time with a
+ * cursor, so we collect the primary keys of the records to remove and delete them by key range, in batches.
+ * onProgress(done, total) is called after each batch.
  */
-export async function clearCountry(dataset) {
-  await deleteFromIndex("byDataset", dataset);
-  await deleteFromIndex("byCountry", dataset, (value) => value.ds === undefined);
+export async function clearCountry(dataset, onProgress = null) {
+  const datasetKeys = await getIndexKeys("byDataset", dataset);
+  const legacyKeys = await getLegacyKeys(dataset, datasetKeys);
+  await deleteKeys(mergeSorted(datasetKeys, legacyKeys), onProgress);
 }
 
 /**
  * Remove a single dataset from the local store: its records and its metadata, leaving all other datasets in place.
  * The metadata goes first, so that if removing the records fails the dataset shows as not loaded (as a failed load does).
  */
-export async function removeDataset(dataset) {
+export async function removeDataset(dataset, onProgress = null) {
   await deleteDatasetMetadata(dataset);
-  await clearCountry(dataset);
+  await clearCountry(dataset, onProgress);
 }
 
-// Delete the records with the given key in the given index (and, if a filter is given, for which filter(value) is true).
-// Each index gets its own transaction, as Safari has trouble with several cursors in one transaction.
-async function deleteFromIndex(indexName, key, filter = null) {
+// The number of records deleted per transaction when clearing a dataset (and so how often progress is reported).
+export const DELETE_BATCH_SIZE = 50000;
+
+// The primary keys (ascending) of the records with the given key in the given index.
+async function getIndexKeys(indexName, key) {
   const db = await openDB();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction([LOCATIONS_STORE], "readwrite");
-    const index = tx.objectStore(LOCATIONS_STORE).index(indexName);
-
-    index.openCursor(IDBKeyRange.only(key)).onsuccess = (e) => {
-      const cursor = e.target.result;
-      if (cursor) {
-        if (!filter || filter(cursor.value)) cursor.delete();
-        cursor.continue();
-      }
-    };
-
-    tx.oncomplete = resolve;
-    tx.onerror = () => reject(`Failed clearing ${key}`);
+    const tx = db.transaction([LOCATIONS_STORE], "readonly");
+    const req = tx.objectStore(LOCATIONS_STORE).index(indexName).getAllKeys(IDBKeyRange.only(key));
+    req.onsuccess = () => resolve(req.result.sort((a, b) => a - b));
+    tx.onerror = () => reject(`Failed reading ${indexName} keys for ${key}`);
   });
+}
+
+// The primary keys (ascending) of the records of the given country that have no ds (see clearCountry).
+// datasetKeys are the keys of the records already known to belong to the dataset, so they need not be checked.
+async function getLegacyKeys(country, datasetKeys) {
+  const candidates = subtractSorted(await getIndexKeys("byCountry", country), datasetKeys);
+  if (!candidates.length) return [];
+
+  const db = await openDB();
+  const result = [];
+  for (const batch of batchRuns(toRuns(candidates), DELETE_BATCH_SIZE)) {
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction([LOCATIONS_STORE], "readonly");
+      const store = tx.objectStore(LOCATIONS_STORE);
+      for (const [first, last] of batch) {
+        const req = store.getAll(IDBKeyRange.bound(first, last));
+        req.onsuccess = () => {
+          for (const value of req.result) {
+            if (value.ds === undefined) result.push(value.id);
+          }
+        };
+      }
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(`Failed reading records for ${country}`);
+    });
+  }
+  return result.sort((a, b) => a - b);
+}
+
+// Delete the records with the given primary keys (ascending), one batch of key ranges per transaction.
+async function deleteKeys(keys, onProgress = null) {
+  const total = keys.length;
+  if (onProgress) onProgress(0, total);
+  if (!total) return;
+
+  const db = await openDB();
+  let done = 0;
+  for (const batch of batchRuns(toRuns(keys), DELETE_BATCH_SIZE)) {
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction([LOCATIONS_STORE], "readwrite");
+      const store = tx.objectStore(LOCATIONS_STORE);
+      for (const [first, last] of batch) {
+        store.delete(IDBKeyRange.bound(first, last));
+      }
+      tx.oncomplete = resolve;
+      tx.onerror = (event) => reject("Failed clearing place data: " + event.target.error);
+    });
+    done += batch.reduce((n, [first, last]) => n + last - first + 1, 0);
+    if (onProgress) onProgress(done, total);
+  }
+}
+
+// Split ascending integer keys into runs [first, last] of consecutive keys. A dataset's records are inserted
+// one after another with auto-increment keys, so its keys are (nearly) one run, and a range covering a run
+// only touches keys from the list.
+export function toRuns(keys) {
+  const runs = [];
+  for (const key of keys) {
+    const run = runs[runs.length - 1];
+    if (run && key === run[1] + 1) run[1] = key;
+    else runs.push([key, key]);
+  }
+  return runs;
+}
+
+// Group runs into batches of at most size keys each, splitting runs that are longer than that.
+export function batchRuns(runs, size) {
+  const batches = [];
+  let batch = [];
+  let count = 0;
+  for (let [first, last] of runs) {
+    while (first <= last) {
+      const end = Math.min(last, first + (size - count) - 1);
+      batch.push([first, end]);
+      count += end - first + 1;
+      first = end + 1;
+      if (count === size) {
+        batches.push(batch);
+        batch = [];
+        count = 0;
+      }
+    }
+  }
+  if (batch.length) batches.push(batch);
+  return batches;
+}
+
+// The keys in a that are not in b (both ascending).
+export function subtractSorted(a, b) {
+  const result = [];
+  let j = 0;
+  for (const key of a) {
+    while (j < b.length && b[j] < key) j++;
+    if (j >= b.length || b[j] !== key) result.push(key);
+  }
+  return result;
+}
+
+// Merge two ascending key lists with no keys in common.
+export function mergeSorted(a, b) {
+  if (!b.length) return a;
+  if (!a.length) return b;
+  return [...a, ...b].sort((x, y) => x - y);
 }
 
 export async function insertChunk(data, dataset) {
@@ -416,4 +517,3 @@ export async function searchLocations({ startsWith, date, countries, allDates, l
     throw error;
   }
 }
-

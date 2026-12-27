@@ -662,9 +662,8 @@ function insertCountrySelectAbove(inputfield, sid) {
       }
 
       await runDatasetLoad(popupEl, statusEl, countries, async () => {
+        // fetchAndLoadCountry clears the country's existing data itself, once the download has started
         for (const c of countries) {
-          statusEl.textContent = `${c}: Clearing local place data…`;
-          await clearCountry(c);
           await fetchAndLoadCountry(c, statusEl);
         }
       });
@@ -695,7 +694,7 @@ function insertCountrySelectAbove(inputfield, sid) {
         async () => {
           for (const c of countries) {
             statusEl.textContent = `${c}: Removing local place data…`;
-            await removeDataset(c);
+            await removeDataset(c, clearProgress(statusEl, c, "Removing local place data"));
           }
         },
         `Removed ${countries.join(", ")}.`
@@ -1257,6 +1256,17 @@ async function runDatasetLoad(popupEl, statusEl, countries, action, doneMessage 
   }
 }
 
+// A progress callback for clearCountry/removeDataset that shows "DE: Clearing local place data… 400,000 of
+// 1,262,813 records (31%)" in the status line.
+function clearProgress(statusEl, country, label) {
+  return (done, total) => {
+    if (!total) return;
+    statusEl.textContent =
+      `${country}: ${label}… ${done.toLocaleString()} of ${total.toLocaleString()} records ` +
+      `(${Math.floor((100 * done) / total)}%)`;
+  };
+}
+
 async function fetchAndLoadCountry(country, statusEl) {
   if (!cachedManifest) {
     statusEl.textContent = `${country}: Fetching manifest from GitHub…`;
@@ -1294,7 +1304,8 @@ async function fetchAndLoadCountry(country, statusEl) {
         // other countries. Each record is stored with the dataset it came from (ds), so they are removed
         // with this dataset when it is reloaded or cleared.
         await deleteDatasetMetadata(country);
-        await clearCountry(country);
+        statusEl.textContent = `${country}: Clearing local place data…`;
+        await clearCountry(country, clearProgress(statusEl, country, "Clearing local place data"));
       }
       chunk.push(record);
       count++;
