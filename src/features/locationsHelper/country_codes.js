@@ -246,6 +246,7 @@ export const countryCodeMap = {
   WF: "Wallis and Futuna",
   WS: "Samoa",
   YE: "Yemen",
+  XK: "Kosovo",
   YT: "Mayotte",
   ZA: "South Africa",
   ZM: "Zambia",
