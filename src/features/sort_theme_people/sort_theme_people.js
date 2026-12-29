@@ -28,21 +28,17 @@ async function init() {
     return;
   }
 
-  featuredConnectionsParagraph = $("section.connections p:contains('degrees from')");
+  // Look for the connection links themselves, not just the words "degrees from":
+  // a biography can say that more than once (e.g. describing a connection path),
+  // and the button and table then ended up in the middle of the biography.
+  const connectionLinks = "a[href*='Special:Connection']:contains('degrees from')";
+  featuredConnectionsParagraph = $("section.x-connections p, section.connections p").has(connectionLinks).first();
   if (!featuredConnectionsParagraph.length) {
-    const possFeaturedConnectionsParagraph = $("p:contains('degrees from')");
-    if (possFeaturedConnectionsParagraph.length) {
-      possFeaturedConnectionsParagraph.each(function () {
-        const text = $(this).text();
-        const matches = text.match(/degrees from /g);
-        // If "degrees from" matches multiple times in the paragraph, that's the one.
-        if (matches && matches.length > 1) {
-          featuredConnectionsParagraph = $(this);
-          // break?
-          return false; // Exit the each loop
-        }
-      });
-    }
+    featuredConnectionsParagraph = $("p")
+      .filter(function () {
+        return $(this).find(connectionLinks).length > 1;
+      })
+      .first();
     hasSection = false;
   }
 
