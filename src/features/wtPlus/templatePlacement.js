@@ -10,14 +10,17 @@ Help:Biographies#Proper_order fixes the order of what comes before the text of a
   == Biography ==
   {{Notability}}
   {{Profile Stickers}}
-So a box or sticker goes in its place there, not wherever the cursor happened to be. The Biography
+So a box goes in its place there, not wherever the cursor happened to be. A sticker is freer:
+Help:Stickers says they usually go directly below the heading, but can go anywhere in the biography,
+such as near what they're about, though not in or below Sources. So a sticker goes at the cursor when
+that's between the two headings, and below the Biography heading otherwise (2026-12-29). The Biography
 heading may be in another language (core/biographyHeadings.js); a profile with none gets one. Other
 templates (links, formatting and the like) still go in at the cursor: templateSlot is null for them.
 
 Pure functions only (no page, no extension APIs), so they can be tested on their own.
 */
 
-import { isBiographyHeading } from "../../core/biographyHeadings";
+import { isBiographyHeading, isSourcesHeading } from "../../core/biographyHeadings";
 
 // Each slot's place in the order above. Categories are never inserted here; they only anchor the boxes.
 export const SLOT = {
@@ -166,6 +169,111 @@ function placeInBlock(block, slot) {
   return block.end;
 }
 
+// The text with its comments blanked out (same length), so that nothing inside them counts.
+function blankComments(text) {
+  return text.replace(/<!--[\s\S]*?-->/g, (comment) => comment.replace(/[^\n]/g, " "));
+}
+
+// Where the biography stops: at the Sources heading or <references />, whichever is first, or null.
+function findSourcesStart(text, from) {
+  const lines = /^[ \t]*(?:(={2,})\s*([^=\n]+?)\s*\1[ \t]*$|.*<references\b)/gim;
+  lines.lastIndex = from;
+  let match;
+  while ((match = lines.exec(text))) {
+    if (!match[1] || isSourcesHeading(match[2])) return match.index;
+  }
+  return null;
+}
+
+// Everything from `from` on that a sticker mustn't be put inside, as {start, end}: comments, templates,
+// tables, references and other paired tags. Anything not closed is left out.
+function findEnclosures(text, from) {
+  const spans = [];
+  for (const match of text.matchAll(/<!--[\s\S]*?-->/g)) {
+    spans.push({ start: match.index, end: match.index + match[0].length });
+  }
+  const clean = blankComments(text);
+  for (let i = clean.indexOf("{{", from); i !== -1; ) {
+    const end = templateEnd(clean, i);
+    if (end !== -1) spans.push({ start: i, end });
+    i = clean.indexOf("{{", end === -1 ? i + 2 : end);
+  }
+  const pairs = [/^[ \t]*(?:(\{\|)|\|\}(?!\}))/gm];
+  for (const tag of ["ref", "blockquote", "gallery", "table", "div", "center", "pre", "nowiki", "ul", "ol"]) {
+    // (group 1 is an opening tag. No lookbehind here: older Safaris can't load it, see check-legacy-safari.mjs)
+    pairs.push(new RegExp("(<" + tag + "(?:\\s[^>]*)?>)|</" + tag + "\\s*>", "gi"));
+  }
+  for (const pair of pairs) {
+    const open = [];
+    pair.lastIndex = from;
+    let match;
+    while ((match = pair.exec(clean))) {
+      if (match[0].endsWith("/>")) continue; // (it closes itself: <ref name="x" />)
+      if (match[1]) open.push(match.index);
+      else if (open.length) spans.push({ start: open.pop(), end: match.index + match[0].length });
+    }
+  }
+  return spans;
+}
+
+const HEADING_LINE = /^\s*(={2,})[^=].*\1\s*$/;
+const LIST_LINE = /^[*#:;]/;
+
+// Whether a sticker between these two lines would break up a list or a sentence.
+function belongTogether(line, next) {
+  if (!line.trim() || !next.trim()) return false;
+  if (LIST_LINE.test(line) || LIST_LINE.test(next)) return LIST_LINE.test(line) && LIST_LINE.test(next);
+  if (HEADING_LINE.test(line) || HEADING_LINE.test(next)) return false;
+  if (/^\s*<ref\b/i.test(next)) return true;
+  if (/^\s*(\{[{|]|<|__|----)/.test(next)) return false;
+  return !/([.!?:…}>]["”’')\]]*|-{4,})\s*$/.test(line);
+}
+
+/**
+ * Where a sticker goes for a cursor in the biography: the start of a line, as near the cursor as it can be
+ * without breaking up a sentence, list, template, table or reference. Null when the cursor isn't between
+ * the Biography and Sources headings, or looks as though it was never put anywhere.
+ *
+ * @param {string} text - The whole biography.
+ * @param {{start: number, end: number}} selection - The cursor (start and end the same) or selection.
+ * @param {(name: string) => number|null} slotOf - The slot of a template already in the text, by name.
+ */
+export function stickerSpotAtCursor(text, selection, slotOf = () => null) {
+  const heading = findBiographyHeading(text);
+  if (!heading || !selection) return null;
+  // The template just added is left selected, so the next one goes after it.
+  const selected = text.slice(selection.start, selection.end);
+  const wholeTemplate = selected.startsWith("{{") && templateEnd(selected, 0) === selected.length;
+  const cursor = wholeTemplate ? selection.end : selection.start;
+  const sources = findSourcesStart(blankComments(text), heading.end);
+  if (cursor < heading.end || (sources !== null && cursor >= sources)) return null;
+  // (with no Sources, the very end is where a cursor nobody placed can be)
+  if (sources === null && cursor >= text.length && !wholeTemplate) return null;
+
+  const lineStart = (i) => text.lastIndexOf("\n", i - 1) + 1;
+  const lineEnd = (i) => (text.indexOf("\n", i) === -1 ? text.length : text.indexOf("\n", i));
+  const lineAt = (i) => text.slice(i, lineEnd(i));
+  const enclosures = findEnclosures(text, heading.end);
+
+  // Before the cursor's line; but after it from the end of the line, or from anywhere in a heading.
+  let at = lineStart(cursor);
+  const atLineEnd = !text.slice(cursor, lineEnd(cursor)).trim();
+  if (cursor > at && (atLineEnd || HEADING_LINE.test(lineAt(at)))) {
+    at = Math.min(lineEnd(cursor) + 1, text.length);
+  }
+  // Back out of anything it would break up. (Each step goes back, so this ends.)
+  while (at > heading.end) {
+    const inside = enclosures.filter((span) => span.start < at && at < span.end);
+    if (inside.length) at = lineStart(Math.min(...inside.map((span) => span.start)));
+    else if (at < text.length && belongTogether(lineAt(lineStart(at - 1)), lineAt(at))) at = lineStart(at - 1);
+    else break;
+  }
+  at = Math.max(at, heading.end);
+  // Notability stays first.
+  const notability = scanBlock(text, heading.end, slotOf).items.filter((item) => item.slot === SLOT.notability).pop();
+  return notability && at < notability.lineEnd ? null : at;
+}
+
 /**
  * Puts a box template or sticker in its place in a profile's wiki text.
  *
@@ -173,9 +281,13 @@ function placeInBlock(block, slot) {
  * @param {string} templateText - The template to put in, "{{…}}" (no line breaks around it).
  * @param {number} slot - Its slot (from templateSlot).
  * @param {(name: string) => number|null} slotOf - The slot of a template already in the text, by name.
+ * @param {{start: number, end: number}|null} selection - The cursor or selection, which a sticker follows
+ *   when it's in the biography.
  * @returns {{text: string, start: number, end: number}} The new text, and where the template is in it.
  */
-export function placeTemplate(text, templateText, slot, slotOf = () => null) {
+export function placeTemplate(text, templateText, slot, slotOf = () => null, selection = null) {
+  const spot = slot === SLOT.sticker ? stickerSpotAtCursor(text, selection, slotOf) : null;
+  if (spot !== null) return insertLine(text, spot, templateText);
   const heading = findBiographyHeading(text);
   if (heading && afterBiography(slot)) {
     return insertLine(text, placeInBlock(scanBlock(text, heading.end, slotOf), slot), templateText);

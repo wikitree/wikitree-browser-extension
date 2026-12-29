@@ -412,7 +412,8 @@ function editTemplateNote(message) {
 
 // picked: the sticker chosen in the sticker image picker ({params, note}), if that's where this came from.
 function editTemplate(summaryPrefix, picked) {
-  // A new box or sticker on a profile goes in its place (Help:Biographies#Proper_order), not at the cursor.
+  // A new box on a profile goes in its place (Help:Biographies#Proper_order), not at the cursor. A sticker goes
+  // at the cursor when that's in the biography, and below the Biography heading otherwise.
   // (isProfileEdit, not tb.nameSpace: that looks for an "Edit Person" title, and the page is now "Edit Profile of …")
   tb.placeAt = summaryPrefix === "Added" && isProfileEdit ? templateSlot(tb.template) : null;
   // A box or sticker is only wanted once: if it's already there, open that one instead (2026-12-11).
@@ -766,7 +767,10 @@ function onDlgEditTemplateBtn(update) {
     tb.inserttext = "{{" + tb.template.name + tb.inserttext + line + "}}";
     const placed =
       tb.placeAt !== null && tb.placeAt !== undefined
-        ? placeTemplate(tb.textAll, tb.inserttext, tb.placeAt, templateSlotOf())
+        ? placeTemplate(tb.textAll, tb.inserttext, tb.placeAt, templateSlotOf(), {
+            start: tb.selStart,
+            end: tb.selEnd,
+          })
         : null;
     if (placed) {
       // (the selection, if any, stays as it was: nothing is replaced)

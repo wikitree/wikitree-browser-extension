@@ -1,4 +1,4 @@
-import { SLOT, templateSlot, slotLookup, placeTemplate, findBiographyHeading } from "./templatePlacement";
+import { stickerSpotAtCursor, SLOT, templateSlot, slotLookup, placeTemplate, findBiographyHeading } from "./templatePlacement";
 
 // A few entries as they are in templatesExp.json (spelling and all).
 const templates = [
@@ -342,5 +342,94 @@ describe("stickers a person can have more than one of", () => {
       start: two.lastIndexOf("{{Occupation"),
       end: two.length,
     });
+  });
+});
+
+describe("a sticker at the cursor", () => {
+  // The cursor is the | in the text (or the selection is between two of them).
+  const add = (marked, name = "Died Young") => {
+    const [before, middle, after] = marked.split("¦");
+    const text = before + middle + (after ?? "");
+    const start = before.length;
+    const end = after === undefined ? start : start + middle.length;
+    return placeTemplate(text, `{{${name}}}`, slotOf(name), slotOf, { start, end }).text;
+  };
+  const top = "[[Category: X]]\n== Biography ==\n";
+  const tail = "\n== Sources ==\n<references />\n";
+  const S = "{{Died Young}}\n";
+
+  test.each([
+    ["at the start of a paragraph", "One.\n\n¦Two is here.\n", "One.\n\n" + S + "Two is here.\n"],
+    ["in the middle of a paragraph: before it", "One.\n\nTwo is¦ here.\n", "One.\n\n" + S + "Two is here.\n"],
+    ["at the end of a paragraph: after it", "One.¦\n\nTwo.\n", "One.\n" + S + "\nTwo.\n"],
+    ["on a blank line", "One.\n¦\nTwo.\n", "One.\n" + S + "\nTwo.\n"],
+    ["in a sentence over two lines", "One.\n\nBorn in\nLon¦don.\n", "One.\n\n" + S + "Born in\nLondon.\n"],
+    ["at the end of a line in mid-sentence", "One.\n\nBorn in¦\nLondon.\n", "One.\n\n" + S + "Born in\nLondon.\n"],
+    ["on the second of two whole lines", "One.\nTwo¦ here.\n", "One.\n" + S + "Two here.\n"],
+    ["in a list: before it", "One.\n* a\n* b¦\n* c\n", "One.\n" + S + "* a\n* b\n* c\n"],
+    ["after a list", "* a\n* b¦\n\nTwo.\n", "* a\n* b\n" + S + "\nTwo.\n"],
+    ["in a heading: below it", "One.\n=== Marr¦iage ===\nTwo.\n", "One.\n=== Marriage ===\n" + S + "Two.\n"],
+    ["at the start of a heading: above it", "One.\n¦=== Marriage ===\nTwo.\n", "One.\n" + S + "=== Marriage ===\nTwo.\n"],
+    ["in a template over several lines", "One.\n\n{{Medal\n|medal= ¦X\n}}\nTwo.\n", "One.\n\n" + S + "{{Medal\n|medal= X\n}}\nTwo.\n"],
+    ["in a table", "One.\n{|\n|-\n| a¦b\n|}\nTwo.\n", "One.\n" + S + "{|\n|-\n| ab\n|}\nTwo.\n"],
+    ["in a reference over several lines", "One.\n\nTwo.<ref>\nA bo¦ok.\n</ref> More.\n", "One.\n\n" + S + "Two.<ref>\nA book.\n</ref> More.\n"],
+    ["after a reference that closes itself", 'One.<ref name="x" />\n\nTwo ¦here.<ref>Y</ref>\n', 'One.<ref name="x" />\n\n' + S + "Two here.<ref>Y</ref>\n"],
+    ["in a comment", "One.\n<!-- a.\nb¦ -->\nTwo.\n", "One.\n" + S + "<!-- a.\nb -->\nTwo.\n"],
+    ["between two stickers", "{{Ireland Native}}\n¦{{Medal}}\nOne.\n", "{{Ireland Native}}\n" + S + "{{Medal}}\nOne.\n"],
+    ["in Research Notes, above Sources", "One.\n\n== Research Notes ==\nTwo¦.\n", "One.\n\n== Research Notes ==\n" + S + "Two.\n"],
+  ])("%s", (_, marked, expected) => {
+    expect(add(top + marked + tail)).toBe(top + expected + tail);
+  });
+
+  test("after the one just added, which is left selected", () => {
+    expect(add(top + "One.\n\n¦{{Ireland Native}}¦\nTwo." + tail)).toBe(
+      top + "One.\n\n{{Ireland Native}}\n" + S + "Two." + tail
+    );
+  });
+
+  test("a selection of ordinary text: before its paragraph, replacing nothing", () => {
+    expect(add(top + "One.\n\nTwo ¦is¦ here." + tail)).toBe(top + "One.\n\n" + S + "Two is here." + tail);
+  });
+
+  test.each([
+    ["at the very start", "¦" + top + "One.\n" + tail],
+    ["in the Biography heading", "[[Category: X]]\n== Bio¦graphy ==\nOne.\n" + tail],
+    ["in Sources", top + "One.\n\n== Sources ==\n¦<references />\n"],
+    ["in the Sources heading, in German", top + "One.\n\n== Que¦llen ==\n"],
+    ["below <references /> with no Sources heading", top + "One.\n<references />\n¦More.\n"],
+    ["at the very end, with no Sources heading", top + "One.\nTwo.¦"],
+  ])("%s: below the Biography heading", (_, marked) => {
+    expect(add(marked)).toBe(marked.replace("¦", "").replace(/(== Biogra?phy ==\n)/, "$1" + S));
+  });
+
+  test("Notability stays first", () => {
+    expect(add(top + "¦{{Notability}}\nOne." + tail)).toBe(top + "{{Notability}}\n" + S + "One." + tail);
+  });
+
+  test("a commented-out Sources heading isn't where the biography stops", () => {
+    const text = top + "<!--\n== Sources ==\n-->\nOne.\n\nTwo¦ here." + tail;
+    expect(add(text)).toBe(top + "<!--\n== Sources ==\n-->\nOne.\n\n" + S + "Two here." + tail);
+  });
+
+  test("boxes and Notability take no notice of the cursor", () => {
+    expect(add(top + "One.\n\nT¦wo." + tail, "Unsourced")).toBe(
+      "[[Category: X]]\n{{Unsourced}}\n== Biography ==\nOne.\n\nTwo." + tail
+    );
+    expect(add(top + "One.\n\nT¦wo." + tail, "Notability")).toBe(top + "{{Notability}}\nOne.\n\nTwo." + tail);
+  });
+
+  test("wherever the cursor is, the rest of the text is unchanged and Sources stays below the sticker", () => {
+    const text = top + "{{Notability}}\nOne\ntwo.<ref>\nx</ref>\n* a\n* b\n{{Medal\n|a=b}}\n{| \n|a\n|}\n== Notes ==\nEnd" + tail;
+    for (let i = 0; i <= text.length; i++) {
+      const placed = placeTemplate(text, "{{Died Young}}", SLOT.sticker, slotOf, { start: i, end: i });
+      expect(placed.text.slice(0, placed.start) + placed.text.slice(placed.end + 1)).toBe(text);
+      expect(placed.start).toBeGreaterThan(text.indexOf("{{Notability}}"));
+      expect(placed.end).toBeLessThan(placed.text.indexOf("== Sources =="));
+    }
+  });
+
+  test("no spot without a Biography heading or a cursor", () => {
+    expect(stickerSpotAtCursor("Text.", { start: 2, end: 2 })).toBe(null);
+    expect(stickerSpotAtCursor(top + "Text.", null)).toBe(null);
   });
 });

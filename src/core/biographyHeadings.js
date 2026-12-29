@@ -60,3 +60,49 @@ export const BIOGRAPHY_HEADINGS = [
 export function isBiographyHeading(text) {
   return BIOGRAPHY_HEADINGS.includes((text || "").trim().toLowerCase());
 }
+
+// The Sources heading, likewise (Bio Check's list, and the everyday word in the other languages).
+export const SOURCES_HEADINGS = [
+  // English, French
+  "sources",
+  // German, Dutch, Afrikaans
+  "quellen",
+  "bronnen",
+  "bronne",
+  // Spanish, Portuguese, Catalan, Italian, Romanian
+  "fuentes",
+  "fontes",
+  "fonts",
+  "fonti",
+  "surse",
+  // Swedish, Norwegian, Danish, Icelandic, Finnish, Estonian
+  "källor",
+  "kallor",
+  "kilder",
+  "heimildir",
+  "lähteet",
+  "allikad",
+  // Polish, Czech, Slovak, Slovenian, Croatian, Serbian, Bosnian
+  "źródła",
+  "zdroje",
+  "viri",
+  "izvor",
+  "izvori",
+  // Lithuanian, Latvian, Hungarian
+  "šaltiniai",
+  "avoti",
+  "források",
+  // Welsh, Irish, Greek
+  "ffynonellau",
+  "foinsí",
+  "πηγές",
+  // Russian, Bulgarian, Ukrainian
+  "источники",
+  "източници",
+  "джерела",
+];
+
+/** Whether a heading's text (without the = signs) is the Sources heading, in any of those languages. */
+export function isSourcesHeading(text) {
+  return SOURCES_HEADINGS.includes((text || "").trim().toLowerCase());
+}
