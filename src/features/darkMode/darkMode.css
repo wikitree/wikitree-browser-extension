@@ -18,23 +18,23 @@
   body.darkMode h4 a:visited:not(.icon--help,#dummyID),
   body.darkMode h5 a:visited:not(.icon--help,#dummyID),
   body.darkMode h6 a:visited:not(.icon--help,#dummyID),
-  body.darkMode p,
-  body.darkMode b:not(.btn-pill-sm b,.dropdown-menu a:hover b),
-  body.darkMode i,
-  body.darkMode em,
-  body.darkMode u,
+  body.darkMode p:not(:where(svg *, #couples-view-container *, #dynamic-tree-container *)),
+  body.darkMode b:not(:where(svg *, #couples-view-container *, #dynamic-tree-container *),.btn-pill-sm b,.dropdown-menu a:hover b),
+  body.darkMode i:not(:where(svg *, #couples-view-container *, #dynamic-tree-container *)),
+  body.darkMode em:not(:where(svg *, #couples-view-container *, #dynamic-tree-container *)),
+  body.darkMode u:not(:where(svg *, #couples-view-container *, #dynamic-tree-container *)),
   body.darkMode textarea,
-  body.darkMode strong,
-  body.darkMode small,
-  body.darkMode span:not(.nav-link span,.privacy,.icon--help,.badge,.btn-pill, .icon--inline,.qa-netvote-count-data,.qa-netvote-count-pad,.qa-netvote-count,.qa-a-count,.qa-a-count-data,.qa-a-count-pad),
+  body.darkMode strong:not(:where(svg *, #couples-view-container *, #dynamic-tree-container *)),
+  body.darkMode small:not(:where(svg *, #couples-view-container *, #dynamic-tree-container *)),
+  body.darkMode span:not(:where(svg *, #couples-view-container *, #dynamic-tree-container *),.nav-link span,.privacy,.icon--help,.badge,.btn-pill, .icon--inline,.qa-netvote-count-data,.qa-netvote-count-pad,.qa-netvote-count,.qa-a-count,.qa-a-count-data,.qa-a-count-pad),
   body.darkMode button.btn-utility,
   body.darkMode .wrapper,
-  body.darkMode div:not(.tabs--wrapper, .tabs--wrapper div, .large,header div,footer div, .qa-nav-main, .qa-nav-sub, .qa-footer, .qa-footer a, .qa-footer a:link, .qa-footer a:visited, .qa-footer a:hover, .qa-q-item-stats, .qa-q-item-stats *,.qa-q-view-stats, .qa-q-view-stats *, .qa-q-view-stats .green.rounded, .qa-q-view-stats .green.rounded *, .qa-part-q-view, .qa-part-q-view *, .qa-part-q-view .green.rounded.box, .ui-dialog, .ui-dialog *),
-  body.darkMode a:link:not(.myCustomMenu a,.dropdown-menu a:hover,.qa-part-a-form a,.qa-c-form a,.tabs--wrapper a,span.EDIT a:visited,aside a:visited, h1 a:visited, h2 a:visited, h3 a:visited, h4 a:visited, h5 a:visited, h6 a:visited, #footer a, .qa-q-item-tag-item a, .surnameTableHeaderRow a),
-  body.darkMode a:visited:not(.myCustomMenu a,.dropdown-menu a:hover,.qa-part-a-form a,.qa-c-form a,.tabs--wrapper a,span.EDIT a:visited,aside a:visited, h1 a:visited, h2 a:visited, h3 a:visited, h4 a:visited, h5 a:visited, h6 a:visited, #footer a, .qa-q-item-tag-item a, .surnameTableHeaderRow a),
-  body.darkMode .small,
-  body.darkMode strong,
-  body.darkMode .strong,
+  body.darkMode div:not(:where(svg *, #couples-view-container *, #dynamic-tree-container *), .tabs--wrapper, .tabs--wrapper div, .large,header div,footer div, .qa-nav-main, .qa-nav-sub, .qa-footer, .qa-footer a, .qa-footer a:link, .qa-footer a:visited, .qa-footer a:hover, .qa-q-item-stats, .qa-q-item-stats *,.qa-q-view-stats, .qa-q-view-stats *, .qa-q-view-stats .green.rounded, .qa-q-view-stats .green.rounded *, .qa-part-q-view, .qa-part-q-view *, .qa-part-q-view .green.rounded.box, .ui-dialog, .ui-dialog *),
+  body.darkMode a:link:not(:where(svg *, #couples-view-container *, #dynamic-tree-container *),.myCustomMenu a,.dropdown-menu a:hover,.qa-part-a-form a,.qa-c-form a,.tabs--wrapper a,span.EDIT a:visited,aside a:visited, h1 a:visited, h2 a:visited, h3 a:visited, h4 a:visited, h5 a:visited, h6 a:visited, #footer a, .qa-q-item-tag-item a, .surnameTableHeaderRow a),
+  body.darkMode a:visited:not(:where(svg *, #couples-view-container *, #dynamic-tree-container *),.myCustomMenu a,.dropdown-menu a:hover,.qa-part-a-form a,.qa-c-form a,.tabs--wrapper a,span.EDIT a:visited,aside a:visited, h1 a:visited, h2 a:visited, h3 a:visited, h4 a:visited, h5 a:visited, h6 a:visited, #footer a, .qa-q-item-tag-item a, .surnameTableHeaderRow a),
+  body.darkMode .small:not(:where(svg *, #couples-view-container *, #dynamic-tree-container *)),
+  body.darkMode strong:not(:where(svg *, #couples-view-container *, #dynamic-tree-container *)),
+  body.darkMode .strong:not(:where(svg *, #couples-view-container *, #dynamic-tree-container *)),
   body.darkMode p.status,
   body.darkMode input:not(.qa-form-tall-data input, .qa-vote-buttons input),
   body.darkMode a:link.activeProfile,
@@ -46,8 +46,8 @@
   body.darkMode div.stripes-1,
   body.darkMode div.box.rounded:not(.qa-q-item-stats .box, .qa-q-view-stats .box, .qa-part-q-view .box),
   body.darkMode #appsSubMenu,
-  body.darkMode table,
-  body.darkMode table td,
+  body.darkMode table:not(:where(svg *, #couples-view-container *, #dynamic-tree-container *)),
+  body.darkMode table td:not(:where(svg *, #couples-view-container *, #dynamic-tree-container *)),
   body.darkMode.page-Special_FamilyTree table,
   body.darkMode.page-Special_FamilyTree table td,
   body.darkMode table.wt th,
@@ -64,7 +64,7 @@
   html body.darkMode ul.profile-tabs a:visited,
   html body.darkMode div#views-wrap a:link,
   html body.darkMode div#views-wrap a:visited,
-  body.darkMode span[style*="color"],
+  body.darkMode span[style*="color"]:not(:where(svg *, #couples-view-container *, #dynamic-tree-container *)),
   body.darkMode a[style*="color: rgb(0, 102, 0)"],
   body.darkMode ol[style*="color:#000000"],
   body.darkMode ul[style*="color:#000000"],
@@ -98,6 +98,38 @@
     color: #dedecb !important;
   }
 
+  /* Some Tree Apps colour their own boxes, so the rules here skip them (the :where() parts): the Fan Chart and others
+     put HTML inside an SVG (foreignObject), and the Couples and original Dynamic Trees stack see-through layers over their
+     charts, which a background would turn into a lid. Stop those boxes inheriting the light page text too. */
+  body.darkMode svg foreignObject,
+  body.darkMode #couples-view-container,
+  body.darkMode #dynamic-tree-container {
+    color: #393a3c;
+  }
+  body.darkMode.tree-apps main {
+    background-color: #36393f !important;
+  }
+  body.darkMode.tree-apps .tabs--wrapper label,
+  body.darkMode.tree-apps .tabs--wrapper select {
+    color: #dedecb !important;
+  }
+
+  /* Tree Apps: text and lines drawn straight onto the dark canvas are black by default */
+  body.darkMode.tree-apps #view-container #svgContainer svg {
+    fill: #dedecb;
+  }
+  body.darkMode #couples-view-container .button-words {
+    color: #dedecb;
+  }
+  body.darkMode.tree-apps #view-container svg polyline[stroke="black"] {
+    stroke: #dedecb;
+  }
+  /* The toolbar icons are black, blue, red and dark green: flip their lightness but keep their hues */
+  body.darkMode.tree-apps #btnBarDIV svg,
+  body.darkMode.tree-apps table[style*="#f8a51d80"] svg {
+    filter: invert(1) hue-rotate(180deg);
+  }
+
   body.darkMode .qa-part-a-form:not(#dummyID),
   body.darkMode .qa-part-a-form *:not(#dummyID),
   body.darkMode .qa-c-form:not(#dummyID),
@@ -114,7 +146,7 @@
   }
 
   body.darkMode
-    a:visited:not(.btn-secondary, .qa-nav-main-link, a.button, a.new, .qa-nav-sub-link, .qa-nav-footer-link, #footer
+    a:visited:not(:where(svg *, #couples-view-container *, #dynamic-tree-container *), .btn-secondary, .qa-nav-main-link, a.button, a.new, .qa-nav-sub-link, .qa-nav-footer-link, #footer
       a, .wt.table th a, #editToolbarExt a, #view-container a, .menu-style
       .dropdown-menu
       a, .qa-page-next, .qa-page-prev, .qa-page-selected, .qa-page-link, .qa-tag-link, .qa-tag-link:hover, .qa-tag-link:visited, .qa-tag-link:visited:hover, .qa-tag-link:visited, .qa-tag-link:visited:hover) {
@@ -128,7 +160,7 @@
   }
 
   body.darkMode
-    a:link:not(.dropdown-menu a:hover, .btn-tag, .menu-style .dropdown-menu a:link, span.EDIT a:link, aside
+    a:link:not(:where(svg *, #couples-view-container *, #dynamic-tree-container *), .dropdown-menu a:hover, .btn-tag, .menu-style .dropdown-menu a:link, span.EDIT a:link, aside
       a:link, .tabs--wrapper a:link, h1 a, h2 a, h3 a, h4 a, h5 a, h6
       a, .qa-nav-main-link, .qa-nav-sub-link, .qa-nav-footer-link, .pureCssMenu a, #footer a, .qa-q-item-tag-item
       a, .surnameTableHeaderRow a, a.btn-pill-sm, a.btn-pill) {
@@ -309,7 +341,7 @@
     margin-right: 4px;
   }
   body.darkMode input[type="submit"],
-  body.darkMode button:not(.slick-arrow),
+  body.darkMode button:not(.slick-arrow, :where(.btnSVG, #couples-view-container *)),
   body.darkMode input[type="button"],
   body.darkMode a.button,
   body.darkMode span.showHideTree,
@@ -411,7 +443,7 @@
   body.darkMode div.logo,
   body.darkMode div.logo *,
   body.darkMode .home,
-  body.darkMode .person,
+  body.darkMode .person:not(:where(svg *, #couples-view-container *, #dynamic-tree-container *)),
   body.darkMode .add,
   body.darkMode .find,
   body.darkMode .help {
@@ -738,7 +770,7 @@
   }
 
   body.darkMode .x-sticker,
-  body.darkMode .box,
+  body.darkMode .box:not(:where(svg *, #couples-view-container *, #dynamic-tree-container *)),
   body.darkMode img.scale-with-grid {
     position: relative;
     z-index: 100; /* Show above header colour */
