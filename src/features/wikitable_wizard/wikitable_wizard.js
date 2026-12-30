@@ -7,11 +7,26 @@ import { showCopyMessage } from "../access_keys/access_keys";
 import { analyzeColumns } from "../auto_bio/columnAnalysisUtils";
 import { stateInfo } from "./us_states.js"; // Import the state information
 import { generateRowHash } from "./rowHash.js";
+import {
+  contrastRatio,
+  getAttribute,
+  getBackground,
+  getRowAttributes,
+  getTextStyles,
+  removeAttributes,
+  setAlignment,
+  setBackground,
+  setTextColor,
+  toHexColor,
+} from "./wikiAttributes.js";
+import { getSortedOrder, looksLikeHeadings } from "./columnSort.js";
+import { buildTable } from "./tablePreview.js";
+import { findLosses, findTables, makeBold, readTable, writeCells } from "./wikiTableText.js";
 import { shouldInitializeFeature, getFeatureOptions } from "../../core/options/options_storage";
-import { mainDomain } from "../../core/pageType";
+import { mainDomain, isProfileEdit, isProfileAddRelative, isSpaceEdit } from "../../core/pageType";
 import { readFromClipboard, copyToClipboard } from "../../core/clipboard.js";
+import { enhancedEditorOn, readEnhancedEditor, writeEnhancedEditor } from "../../core/enhancedEditor.js";
 
-const colorNameToHex = import("./html_colors.json");
 const headerItems = [
   "Name",
   "Age",
@@ -25,20 +40,65 @@ const headerItems = [
   "Burial Place",
 ];
 let parsedData = [];
-const rowBoldCell = `<td class="rowBoldCell"><span class='handle'>&#8214;</span><input type="checkbox" class="rowBold"></td>`;
-const rowBgColorCell = `<td><input type="color" class="rowBgColor" value="#ffffff"></td>`;
+// The dots are drawn in the CSS; setupSorting gives the handles their tooltips
+const darkModeBgColor = "#36393f"; // (darkMode.css)
+const rowHandle = `<span class="handle" role="button"></span>`;
+const columnHandle = `<th class="wtw-col-handle"><button type="button" class="wtw-sort" title="Sort the rows by this column (click again to reverse)" aria-label="Sort by this column">&#8645;</button></th>`;
+const rowBoldCell = `<td class="rowBoldCell">${rowHandle}<input type="checkbox" class="rowBold"></td>`;
+const noBgColor = "#ffffff";
+const noTextColor = "#000000";
+// The browser's color picker offers these first. The text colors are readable on white, and black is on the backgrounds.
+const textColors = {
+  "Black (no color)": noTextColor,
+  Gray: "#595959",
+  Red: "#c00000",
+  Orange: "#b34700",
+  "Dark yellow": "#806600",
+  Green: "#006400",
+  Teal: "#006b6b",
+  Blue: "#0000cc",
+  Purple: "#800080",
+  Pink: "#b8005c",
+};
+const bgColors = {
+  "White (no color)": noBgColor,
+  Gray: "#e6e6e6",
+  Red: "#ffd6d6",
+  Orange: "#ffe0b8",
+  Yellow: "#fff7b0",
+  Green: "#e1f0b4",
+  Teal: "#c8f0ec",
+  Blue: "#d3e5ff",
+  Purple: "#e8d9f7",
+  Pink: "#ffd9ec",
+};
+const getColorListHtml = (id, colors) =>
+  `<datalist id="${id}">${Object.entries(colors)
+    .map(([name, color]) => `<option value="${color}" label="${name}"></option>`)
+    .join("")}</datalist>`;
+const getRowColorInputsHtml = (bgColor = noBgColor, textColor = noTextColor) =>
+  `<input type="color" class="rowBgColor" list="wikitableWizardBgColors" value="${bgColor}" title="Background color for the row (white for none)" aria-label="Row background color"><input type="color" class="rowTextColor" list="wikitableWizardTextColors" value="${textColor}" title="Text color for the row (black for none)" aria-label="Row text color"><button type="button" class="rowTextReset" title="Remove the text color from this row" aria-label="Remove the text color from this row">&times;</button>`;
+const rowColorsCell = `<td class="rowColorsCell">${getRowColorInputsHtml()}</td>`;
 const emptyCell = `<td><input type="text" class="cell"></td>`;
 
-let globalWikiTableStyles = {
-  tableStyle: "",
-  rowStyles: [],
-};
+// What the imported table's {| and |+ lines had that the Wizard has no control for; written back as it was
+const noTableExtras = { classes: [], attributes: "", captionAttributes: "" };
+let tableExtras = noTableExtras;
 
 const mergedCellClass = "wtw-merged-cell";
 const mergedPlaceholderClass = "wtw-merged-placeholder";
 
+// A cell's box has one line, so this stands for a line break in it (something else when the table has a ↵ in it)
+let lineBreak = "↵";
+const toBoxText = (text) => String(text ?? "").replace(/\r\n?|\n/g, lineBreak);
+const fromBoxText = (text) => text.split(lineBreak).join("\n");
+
+function escapeAttribute(value) {
+  return String(value).replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+}
+
 function getTextInputHtml(value = "", bgColor = "#ffffff", isBold = false) {
-  return `<input type="text" class="cell" value="${value}" style="background-color:${bgColor};${
+  return `<input type="text" class="cell" value="${escapeAttribute(value)}" style="background-color:${bgColor};${
     isBold ? "font-weight:bold;" : ""
   }">`;
 }
@@ -49,6 +109,8 @@ function getDataCellHtml({
   isBold = false,
   colspan = 1,
   rowspan = 1,
+  attributes = "",
+  isHeader = false,
   isPlaceholder = false,
   masterRow = "",
   masterCol = "",
@@ -59,53 +121,23 @@ function getDataCellHtml({
 
   const spanAttrs = `${colspan > 1 ? ` colspan="${colspan}"` : ""}${rowspan > 1 ? ` rowspan="${rowspan}"` : ""}`;
   const mergedClass = colspan > 1 || rowspan > 1 ? ` class="${mergedCellClass}"` : "";
-  return `<td${mergedClass}${spanAttrs}>${getTextInputHtml(value, bgColor, isBold)}</td>`;
+  const keptAttributes = attributes ? ` data-cell-attributes="${escapeAttribute(attributes)}"` : "";
+  const header = isHeader ? ` data-header="true"` : "";
+  return `<td${mergedClass}${spanAttrs}${header}${keptAttributes}>${getTextInputHtml(value, bgColor, isBold)}</td>`;
 }
 
 function normalizeWikiCell(cell) {
   if (typeof cell === "string") {
-    return { text: cell, colspan: 1, rowspan: 1 };
+    return { text: cell, colspan: 1, rowspan: 1, attributes: "", isHeader: false };
   }
 
   return {
     text: cell?.text || "",
     colspan: parseInt(cell?.colspan, 10) || 1,
     rowspan: parseInt(cell?.rowspan, 10) || 1,
+    attributes: cell?.attributes || "",
+    isHeader: Boolean(cell?.isHeader),
   };
-}
-
-function parseWikiCellSegment(segment, marker) {
-  const trimmedSegment = segment
-    .trim()
-    .replace(new RegExp(`^\\${marker}`), "")
-    .trim();
-  const pipeIndex = trimmedSegment.indexOf("|");
-  let text = trimmedSegment;
-  let attributes = "";
-
-  if (pipeIndex !== -1) {
-    const possibleAttributes = trimmedSegment.slice(0, pipeIndex).trim();
-    if (possibleAttributes.includes("=")) {
-      attributes = possibleAttributes;
-      text = trimmedSegment.slice(pipeIndex + 1).trim();
-    }
-  }
-
-  const colspanMatch = attributes.match(/colspan\s*=\s*["']?(\d+)/i);
-  const rowspanMatch = attributes.match(/rowspan\s*=\s*["']?(\d+)/i);
-
-  return {
-    text,
-    colspan: colspanMatch ? parseInt(colspanMatch[1], 10) : 1,
-    rowspan: rowspanMatch ? parseInt(rowspanMatch[1], 10) : 1,
-  };
-}
-
-function parseWikiCellsFromLine(line) {
-  const marker = line.startsWith("!") ? "!" : "|";
-  const separator = marker === "!" ? "!!" : "||";
-  const segments = line.includes(separator) ? line.split(separator) : [line];
-  return segments.map((segment) => parseWikiCellSegment(segment, marker));
 }
 
 function buildRenderMatrix(rows) {
@@ -220,6 +252,8 @@ function setPlaceholderCell(cell, masterRow, masterCol) {
   cell
     .removeAttr("colspan")
     .removeAttr("rowspan")
+    .removeAttr("data-cell-attributes")
+    .removeAttr("data-header")
     .removeClass(mergedCellClass)
     .addClass(mergedPlaceholderClass)
     .attr("data-merge-placeholder", "true")
@@ -524,197 +558,84 @@ function unmergeCell(cell) {
 }
 
 function parseWikiTableData(data) {
-  const lines = data
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
+  const table = readTable(data);
+  const tableAttributes = table.attributes;
+  lineBreak = ["↵", "⏎", "¶"].find((mark) => !data.includes(mark)) || "↵";
 
-  const propertiesObj = {};
+  const wholeCaption = table.caption.text.match(/^'''((?:(?!''')[^\n])+)'''$/);
   const tableData = {
-    rows: [],
-    caption: "",
-    isCaptionBold: false,
-    styles: {},
+    caption: toBoxText(wholeCaption ? wholeCaption[1].trim() : table.caption.text),
+    isCaptionBold: Boolean(wholeCaption),
   };
-  let currentRow = null;
-  let isFullWidth = false;
 
-  function getLineBgColor(line) {
-    const bgColorMatch = line.match(/bgcolor=("|')?([a-zA-Z0-9#]+)\1?/i);
-    let bgColor = bgColorMatch ? bgColorMatch[2] : "#ffffff";
-    if (bgColor && !bgColor.startsWith("#")) {
-      bgColor = colorNameToHex[bgColor.toLowerCase()] || bgColor;
-    }
-    return bgColor;
-  }
-
-  function startNewRow(line = "") {
-    if (currentRow?.cells?.length) {
-      tableData.rows.push(currentRow);
-    }
-
-    const rowStyleMatch = line.match(/style="([^"]*)"/);
-    const properties = line.match(/(\w+)=("|')?(.*?)\2/g) || [];
-    properties.forEach((prop) => {
-      const [key, value] = prop.split("=");
-      propertiesObj[key] = value.replace(/["']/g, "");
-    });
-
-    const borderWidth = propertiesObj.border;
-    if (borderWidth) {
-      $("#wikitableWizardBorderWidth").val(borderWidth);
-    }
-
-    currentRow = {
-      cells: [],
-      bgColor: getLineBgColor(line),
-      isBold: false,
-      isHeader: false,
-      style: rowStyleMatch ? rowStyleMatch[1] : "",
-    };
-  }
-
-  lines.forEach((line) => {
-    if (line === "|}") {
-      return;
-    }
-
-    if (line.startsWith("{|")) {
-      const styleMatch = line.match(/style="([^"]*)"/);
-      if (styleMatch) {
-        tableData.styles.tableStyle = styleMatch[1];
-      }
-
-      const properties = line.match(/(\w+)=("|')?([a-zA-Z0-9#%]+)\2?/g) || [];
-      properties.forEach((prop) => {
-        const [, key, , value] = prop.match(/(\w+)=("|')?([a-zA-Z0-9#%]+)\2?/);
-        propertiesObj[key] = value;
-      });
-      if (/width=["']?100%["']?/i.test(line)) {
-        isFullWidth = true;
-      }
-      return;
-    }
-
-    if (line.startsWith("|+")) {
-      const captionText = line.substring(2).trim();
-      tableData.caption = captionText.replace(/'''/g, "").trim();
-      tableData.isCaptionBold = /'''/.test(captionText);
-      $("#wikitableWizardCaptionBold").prop("checked", tableData.isCaptionBold);
-      return;
-    }
-
-    if (line.startsWith("|-")) {
-      startNewRow(line);
-      return;
-    }
-
-    if (!currentRow) {
-      startNewRow();
-    }
-
-    if (line.startsWith("!")) {
-      currentRow.isHeader = true;
-      currentRow.cells.push(...parseWikiCellsFromLine(line));
-      return;
-    }
-
-    if (line.startsWith("|")) {
-      currentRow.cells.push(...parseWikiCellsFromLine(line));
-    }
-  });
-
-  if (currentRow?.cells?.length) {
-    tableData.rows.push(currentRow);
-  }
-
-  tableData.rows = tableData.rows.map((row) => {
-    const normalizedCells = row.cells.map(normalizeWikiCell);
-    const isBoldRow = normalizedCells.every(
-      (cell) => cell.text.trim() === "" || (/^\s*'''/.test(cell.text) && /'''\s*$/.test(cell.text))
-    );
-
+  tableData.rows = table.rows.map(({ line, cells }, rowIndex) => {
+    const attributes = getRowAttributes(line);
+    const isEmpty = cells.every((cell) => !cell.text);
+    const isBold = !isEmpty && cells.every((cell) => !cell.text || /^'''(?:(?!''')[^\n])+'''$/.test(cell.text));
+    // The "Use first row as headers" box looks after a first row that's all headers
+    const isHeader = rowIndex === 0 && cells.every((cell) => cell.isHeader);
     return {
-      ...row,
-      cells: normalizedCells.map((cell) => ({
+      attributes,
+      bgColor: getBackground(attributes) || noBgColor,
+      isBold,
+      isEmpty,
+      isHeader,
+      cells: cells.map((cell) => ({
         ...cell,
-        text: isBoldRow
-          ? cell.text
-              .replace(/^\s*'''/, "")
-              .replace(/'''\s*$/, "")
-              .trim()
-          : cell.text,
+        isHeader: cell.isHeader && !isHeader,
+        text: toBoxText(isBold ? cell.text.slice(3, -3).trim() : cell.text),
       })),
-      isBold: isBoldRow,
-      isFullWidth,
-      styles: tableData.styles,
     };
   });
-
-  const hasMergedCells = tableData.rows.some((row) => row.cells.some((cell) => cell.colspan > 1 || cell.rowspan > 1));
-  if (!hasMergedCells) {
-    const nonEmptyColumns = tableData.rows.reduce((acc, row) => {
-      row.cells.forEach((cell, idx) => {
-        if (cell.text.trim() !== "") {
-          acc.add(idx);
-        }
-      });
-      return acc;
-    }, new Set());
-
-    tableData.rows = tableData.rows.map((row) => ({
-      ...row,
-      cells: row.cells.filter((_, idx) => nonEmptyColumns.has(idx)),
-    }));
-  }
 
   addHashesToRows(tableData.rows);
 
-  const isSortable = lines.some((line) => line.startsWith("{|") && /class=".*sortable.*"/i.test(line));
-  const isWikitableClass = lines.some((line) => line.startsWith("{|") && /class=".*wikitable.*"/i.test(line));
-
-  globalWikiTableStyles.tableStyle = tableData.styles.tableStyle;
-  globalWikiTableStyles.rowStyles = tableData.rows.map((row) => row.style);
+  // Values the Wizard's own controls can't show (width="50%", border="1px") stay with the other attributes
+  const classes = getAttribute(tableAttributes, "class").split(/\s+/).filter(Boolean);
+  const number = (name) => (/^\d+$/.test(getAttribute(tableAttributes, name)) ? getAttribute(tableAttributes, name) : "");
+  const borderWidth = number("border");
+  const cellPadding = number("cellpadding");
+  const isFullWidth = getAttribute(tableAttributes, "width") === "100%";
+  const shownByControls = [
+    "class",
+    borderWidth && "border",
+    cellPadding && "cellpadding",
+    isFullWidth && "width",
+  ].filter(Boolean);
 
   return {
-    cellPadding: propertiesObj.cellpadding || "",
-    bgColor: propertiesObj.bgcolor || "#ffffff",
+    borderWidth,
+    cellPadding,
     data: tableData,
-    isSortable,
+    isSortable: classes.includes("sortable"),
     isFullWidth,
-    isWikitableClass,
+    isWikitableClass: classes.includes("wikitable"),
+    extras: {
+      classes: classes.filter((name) => name !== "wikitable" && name !== "sortable"),
+      attributes: removeAttributes(tableAttributes, shownByControls),
+      captionAttributes: table.caption.attributes,
+    },
   };
 }
 
-// Event listeners for drop zone using jQuery delegation
-$(document).on("dragover", "#wikitableWizardFileDropZone", function (e) {
-  e.preventDefault();
-  $(this).addClass("dragover");
-});
-
-$(document).on("dragleave", "#wikitableWizardFileDropZone", function (e) {
-  $(this).removeClass("dragover");
-});
-
-$(document).on("drop", "#wikitableWizardFileDropZone", function (e) {
-  e.preventDefault();
-  $(this).removeClass("dragover");
-  const file = e.originalEvent.dataTransfer.files[0];
-  handleFile(file); // Call your file handling logic
-});
-
-// Trigger file input when drop zone is clicked
-$(document).on("click", "#wikitableWizardFileDropZone", function () {
+// Trigger file input when the button is clicked
+$(document).on("click", "#wikitableWizardOpenFile", function () {
   $("#wikitableWizardFileInput").trigger("click");
 });
 
 // Handle file input change event
 $(document).on("change", "#wikitableWizardFileInput", function (e) {
   const file = e.target.files[0];
-  handleFile(file); // Call your file handling logic
+  e.target.value = ""; // (so the same file can be opened again)
+  if (file) handleFile(file);
 });
 
 function handleFile(file) {
+  const isTextFile = /\.(csv|tsv|txt)$/i.test(file.name);
+  if (!isTextFile && !/\.(xlsx?|ods)$/i.test(file.name)) {
+    showCopyMessage("The Wizard can open Excel, ODS, CSV, TSV and text files.", 1);
+    return;
+  }
   const reader = new FileReader();
 
   reader.onload = function (e) {
@@ -722,19 +643,20 @@ function handleFile(file) {
     const fileName = file.name.toLowerCase();
 
     // Handle different file types
-    if (fileName.endsWith(".xlsx")) {
-      processXlsxFile(fileData).catch((err) => console.error("Error reading XLSX file:", err)); // XLSX handler
+    if (/\.xlsx?$/.test(fileName)) {
+      processXlsxFile(fileData).catch((err) => {
+        console.error("Error reading Excel file:", err);
+        showCopyMessage("That file couldn't be read.", 1);
+      });
     } else if (fileName.endsWith(".ods")) {
       processOdsFile(fileData); // ODS handler
-    } else if (fileName.endsWith(".csv") || fileName.endsWith(".txt")) {
-      processCsvOrTxtFile(fileData); // CSV or plain text handler
-    } else {
-      console.log("Unsupported file type: " + fileName);
+    } else if (isTextFile) {
+      processCsvOrTxtFile(fileData, fileName); // CSV or plain text handler
     }
   };
 
   // Use readAsText() for CSV and TXT files
-  if (file.name.toLowerCase().endsWith(".csv") || file.name.toLowerCase().endsWith(".txt")) {
+  if (isTextFile) {
     reader.readAsText(file);
   } else {
     reader.readAsArrayBuffer(file); // For XLSX and ODS
@@ -742,8 +664,13 @@ function handleFile(file) {
 }
 
 // CSV or TXT file processor
-function processCsvOrTxtFile(fileData) {
-  const parsedData = parseDelimitedText(fileData); // Use your existing parsing logic
+function processCsvOrTxtFile(fileData, fileName) {
+  // (some countries' spreadsheets put semicolons in their CSV files)
+  const firstLine = fileData.split("\n")[0];
+  const separator = fileName.endsWith(".tsv") ? "\t" : firstLine.includes(",") || !firstLine.includes(";") ? "," : ";";
+  const parsedData = fileName.endsWith(".txt")
+    ? parseDelimitedText(fileData)
+    : parseSeparatedValues(fileData, separator);
 
   renderTableFromData(parsedData); // Render the parsed data into your table
 }
@@ -772,7 +699,7 @@ function processOdsFile(fileData) {
   loadJSZip()
     .then((JSZip) => new JSZip().loadAsync(fileData))
     .then(function (zip) {
-      zip
+      return zip
         .file("content.xml")
         .async("string")
         .then(function (contentXml) {
@@ -798,26 +725,34 @@ function processOdsFile(fileData) {
     })
     .catch(function (err) {
       console.error("Error reading ODS file:", err);
+      showCopyMessage("That file couldn't be read.", 1);
     });
 }
 
 function renderTableFromData(parsedData, wikiTableData = null) {
   const theTableBody = $("#wikitableWizardTable tbody");
   let headerRow = [];
+  const hadContent = $("#wikitableWizardTable .cell").get().some((input) => input.value);
+  if (!wikiTableData) lineBreak = "↵";
+  showWarning();
 
   // Clear previous table data
   theTableBody.empty();
+  tableExtras = wikiTableData?.extras || noTableExtras;
 
   // Handle Wikitable format
   if (wikiTableData) {
     console.log("Rendering Wikitable format.");
     const renderMatrix = buildRenderMatrix(wikiTableData.data.rows);
     wikiTableData.data.rows.forEach((row, rowIndex) => {
+      // The picker starts at the colour the row's text has, its own or the table's
+      const textColor =
+        toHexColor(getTextStyles(row.attributes).color || getTextStyles(tableExtras.attributes).color) || noTextColor;
       let rowHtml = `<tr data-row-hash="${row.hash}">
-    <td class="rowBoldCell"><span class='handle'>&#8214;</span><input type="checkbox" class="rowBold"${
+    <td class="rowBoldCell">${rowHandle}<input type="checkbox" class="rowBold"${
       row.isBold ? " checked" : ""
     }></td>
-    <td><input type="color" class="rowBgColor" value="${row.bgColor || "#ffffff"}"></td>`;
+    <td class="rowColorsCell">${getRowColorInputsHtml(row.bgColor, textColor)}</td>`;
       (renderMatrix[rowIndex] || []).forEach((cellInfo) => {
         if (cellInfo.type === "placeholder") {
           rowHtml += `${getDataCellHtml({
@@ -834,20 +769,32 @@ function renderTableFromData(parsedData, wikiTableData = null) {
           isBold: row.isBold,
           colspan: cellInfo.cell.colspan,
           rowspan: cellInfo.cell.rowspan,
+          attributes: cellInfo.cell.attributes,
+          isHeader: cellInfo.cell.isHeader,
         })}\n`;
       });
       rowHtml += `</tr>\n`;
-      theTableBody.append($(rowHtml));
+      const rowElement = $(rowHtml);
+      // Kept on the row itself, so they stay with the row when rows are moved, added, deleted or restored
+      rowElement.attr({
+        "data-row-attributes": row.attributes,
+        "data-row-bg": row.bgColor,
+        "data-row-text": textColor,
+        "data-row-empty": row.isEmpty ? "true" : null,
+      });
+      theTableBody.append(rowElement);
     });
 
-    if (wikiTableData.data.rows[0]?.isHeader) {
-      $("#wikitableWizardHeaderRow").prop("checked", true);
+    const hasHeaderRow = Boolean(wikiTableData.data.rows[0]?.isHeader);
+    $("#wikitableWizardHeaderRow").prop("checked", hasHeaderRow);
+    if (hasHeaderRow) {
       theTableBody.find("tr:first-child").addClass("useHeaderRow");
     }
 
     // Apply additional properties
     $("#wikitableWizardSortable").prop("checked", wikiTableData.isSortable);
     $("#wikitableWizardWikitableClass").prop("checked", wikiTableData.isWikitableClass);
+    $("#wikitableWizardBorderWidth").val(wikiTableData.borderWidth);
     $("#wikitableWizardCellPadding").val(wikiTableData.cellPadding);
     $("#wikitableWizardCaption").val(wikiTableData.data.caption);
     $("#wikitableWizardCaptionBold").prop("checked", wikiTableData.data.isCaptionBold);
@@ -891,9 +838,9 @@ function renderTableFromData(parsedData, wikiTableData = null) {
       // Check if headers should be generated
       if ($("#addGeneratedHeaders").prop("checked") && includesAtLeastN(headerItems, headerRow, 3)) {
         $("#addGeneratedHeadersLabel").show();
-        let rowHtml = `<tr class='headerRow'>${rowBoldCell}${rowBgColorCell}`;
+        let rowHtml = `<tr class='headerRow'>${rowBoldCell}${rowColorsCell}`;
         headerRow.forEach((cell) => {
-          rowHtml += `<td><input type="text" class="cell" value="${cell}"></td>\n`;
+          rowHtml += `${getDataCellHtml({ value: toBoxText(cell) })}\n`;
         });
         rowHtml += `</tr>\n`;
         theTableBody.prepend(rowHtml); // Add header row
@@ -901,9 +848,10 @@ function renderTableFromData(parsedData, wikiTableData = null) {
 
       // Render data rows
       parsedData.forEach((row) => {
-        let rowHtml = `<tr>${rowBoldCell}${rowBgColorCell}`;
-        row.forEach((cell) => {
-          rowHtml += `<td><input type="text" class="cell" value="${cell}"></td>\n`;
+        let rowHtml = `<tr>${rowBoldCell}${rowColorsCell}`;
+        // (Array.from fills the gaps that a spreadsheet's blank cells leave)
+        Array.from(row).forEach((cell) => {
+          rowHtml += `${getDataCellHtml({ value: toBoxText(cell) })}\n`;
         });
         rowHtml += `</tr>\n`;
         theTableBody.append($(rowHtml));
@@ -914,20 +862,13 @@ function renderTableFromData(parsedData, wikiTableData = null) {
   // Ensure table is properly rendered and events are attached
   updateHeaderRow();
   setupSorting();
+  showExistingStyles();
   scheduleMergedCellInputSync();
   updateRowNumberButtonLabel();
 
-  // Attach event listeners to the newly added inputs (check for color and boldness)
-  $("#wikitableWizardTable input").each(function () {
-    const inputType = $(this).attr("type");
-    if (inputType === "checkbox") {
-      $(this).data("previousValue", $(this).prop("checked"));
-    } else {
-      $(this).data("previousValue", $(this).val());
-    }
-  });
-
-  console.log("Table update complete.");
+  // Undo goes back to what was there before, unless that was an empty grid
+  if (!hadContent) tableHistory.states = [];
+  recordState();
 }
 
 function formatColumnName(name) {
@@ -940,16 +881,117 @@ function formatColumnName(name) {
   return (name.replace(/([A-Z])/g, " $1") + " ").trim();
 }
 
-// Stack to keep track of deleted rows and columns
-const changeStack = [];
+// Undo and Redo: the whole grid as it was after each change. States hold its HTML, to put back, and what it says
+// (key), to tell whether anything has changed.
+const tableHistory = { states: [], at: -1 };
+const maxStates = 50;
+const optionIds = [
+  "wikitableWizardHeaderRow",
+  "wikitableWizardFullWidth",
+  "wikitableWizardBorderWidth",
+  "wikitableWizardCellPadding",
+  "wikitableWizardSortable",
+  "wikitableWizardWikitableClass",
+];
 
-// Function to toggle the Undo button visibility
-function toggleUndoButton() {
-  if (changeStack.length > 0) {
-    $("#wikitableWizardUndo").show();
-  } else {
-    $("#wikitableWizardUndo").hide();
+function getStateKey(options) {
+  const getAttributes = (element, names) => names.map((name) => element.getAttribute(name) || "");
+  const rows = $("#wikitableWizardTable tbody tr").get().map((row) => [
+    row.className.includes("eaderRow"),
+    ...getAttributes(row, ["data-row-attributes", "data-row-bg", "data-row-text"]),
+    ...[...row.cells].map((cell) => [
+      ...getAttributes(cell, ["data-cell-attributes", "data-header", "colspan", "rowspan", "data-merge-placeholder"]),
+      ...[...cell.querySelectorAll("input")].map((input) => (input.type === "checkbox" ? input.checked : input.value)),
+    ]),
+  ]);
+  const caption = [$("#wikitableWizardCaption").val(), $("#wikitableWizardCaptionBold").prop("checked")];
+  return JSON.stringify([rows, caption, options, tableExtras]);
+}
+
+function getStateHtml() {
+  // The HTML has what the boxes held at first, unless it's told what they hold now
+  $("#wikitableWizardTable input").each(function () {
+    if (this.type === "checkbox") this.toggleAttribute("checked", this.checked);
+    else this.setAttribute("value", this.value);
+  });
+  const table = $("#wikitableWizardTable").clone();
+  table.find(".ui-draggable-dragging").remove();
+  table.find("*").removeClass("ui-draggable ui-draggable-handle ui-droppable ui-sortable ui-sortable-handle dragging");
+  table.find("th, td").css({ width: "", left: "", top: "", position: "" });
+  table.find("input.cell").css({ width: "", height: "", margin: "", position: "", zIndex: "" });
+  return table.html();
+}
+
+// Notes the grid as it is now, if it has changed. Called after every change and click in the popup.
+function recordState() {
+  if (!$("#wikitableWizardTable").length) return;
+  // The first row is the headers, whichever row that is now
+  $("#wikitableWizardTable tbody tr")
+    .removeClass("useHeaderRow")
+    .first()
+    .toggleClass("useHeaderRow", $("#wikitableWizardHeaderRow").prop("checked"));
+  const options = optionIds.map((id) => {
+    const input = document.getElementById(id);
+    return input.type === "checkbox" ? input.checked : input.value;
+  });
+  const key = getStateKey(options);
+  if (tableHistory.states[tableHistory.at]?.key !== key) {
+    tableHistory.states = tableHistory.states.slice(0, tableHistory.at + 1).slice(1 - maxStates);
+    tableHistory.states.push({
+      key,
+      options,
+      html: getStateHtml(),
+      extras: tableExtras,
+      lineBreak,
+      warning: $("#wikitableWizardWarning").html(),
+    });
+    tableHistory.at = tableHistory.states.length - 1;
+    showPreview();
   }
+  toggleUndoButton();
+}
+
+// Goes a number of changes back (-1) or forward (1)
+function goToState(step) {
+  recordState();
+  const state = tableHistory.states[tableHistory.at + step];
+  if (!state) return;
+  tableHistory.at += step;
+
+  $("#wikitableWizardTable").html(state.html);
+  optionIds.forEach((id, index) => {
+    const input = document.getElementById(id);
+    input[input.type === "checkbox" ? "checked" : "value"] = state.options[index];
+  });
+  tableExtras = state.extras;
+  lineBreak = state.lineBreak;
+  $("#wikitableWizardWarning").html(state.warning).toggle(Boolean(state.warning));
+  refreshSorting();
+  updateRowNumberButtonLabel();
+  toggleUndoButton();
+  showPreview();
+}
+
+function toggleUndoButton() {
+  $("#wikitableWizardUndo").toggle(tableHistory.at > 0);
+  $("#wikitableWizardRedo").toggle(tableHistory.at < tableHistory.states.length - 1);
+}
+
+// A warning above the grid: what it's about, and a list of plain-text details. With nothing to say, it goes away.
+function showWarning(message = "", details = []) {
+  const panel = $("#wikitableWizardWarning").empty().toggle(Boolean(message));
+  if (!message) return;
+  panel.append($("<strong></strong>").text(message));
+  if (details.length) {
+    const more = details.length > 6 ? [`…and ${details.length - 6} more`] : [];
+    panel.append($("<ul></ul>").append([...details.slice(0, 6), ...more].map((detail) => $("<li></li>").text(detail))));
+  }
+}
+
+function showPreview() {
+  const panel = $("#wikitableWizardPreview");
+  if (!panel.hasClass("wtw-open")) return;
+  panel.children("div").empty().append(buildTable(getTableWikitext()));
 }
 
 function createBasicTable() {
@@ -964,7 +1006,7 @@ function createBasicTable() {
     <thead>
     <tr>
     <th class='wikitableWizardUI' title="Make the whole row bold">Bold</th>
-    <th class='wikitableWizardUI' title="Set the background color for the row">BG</th>
+    <th class='wikitableWizardUI' title="Set the background color and text color for the row">BG / Text</th>
     </thead>
     <tbody>
     </tbody>`
@@ -973,11 +1015,11 @@ function createBasicTable() {
   const theTableHeadRow = $("#wikitableWizardTable thead tr");
   // Add the initial 5 rows and 5 columns back to the table
   for (let i = 0; i < 5; i++) {
-    theTableHeadRow.append(`<th class="wtw-col-handle">===</th>`);
+    theTableHeadRow.append(columnHandle);
     let rowHtml = `
     <tr>
       ${rowBoldCell}
-      ${rowBgColorCell}
+      ${rowColorsCell}
       `;
     for (let j = 0; j < 5; j++) {
       rowHtml += `${emptyCell}`;
@@ -995,68 +1037,140 @@ function resetTable() {
   createBasicTable();
 
   // Reset other table options to their defaults
+  tableExtras = noTableExtras;
   $("#wikitableWizardCaption").val("");
 
   // Clear the textarea
   $("#wikitableWizardWikitable").text("").slideUp();
 
-  // Clear the undo stack
-  changeStack.length = 0;
+  lineBreak = "↵";
+  showWarning();
 
   if (typeof parsedData !== "undefined") {
     parsedData.length = 0;
   }
 
-  // Update Undo button visibility
-  toggleUndoButton();
-
   setupSorting();
+  showExistingStyles();
   updateRowNumberButtonLabel();
 }
 
-function scrollToElement() {
-  const elementPosition = $("#wikitableWizardModal").offset().top;
-  $("html, body").animate(
-    {
-      scrollTop: parseInt(elementPosition - 100),
-    },
-    500
-  ); // The number 500 represents animation speed in ms
+// The grid as a wikitable
+function getTableWikitext() {
+  const isChecked = (id) => $(`#${id}`).prop("checked");
+  const classes = [
+    isChecked("wikitableWizardWikitableClass") && "wikitable",
+    isChecked("wikitableWizardSortable") && "sortable",
+    ...tableExtras.classes,
+  ].filter(Boolean);
+  const borderWidth = $("#wikitableWizardBorderWidth").val();
+  const cellPadding = $("#wikitableWizardCellPadding").val();
+  const tableAttributes = [
+    classes.length && `class="${classes.join(" ")}"`,
+    borderWidth && `border="${borderWidth}"`,
+    cellPadding && `cellpadding="${cellPadding}"`,
+    isChecked("wikitableWizardFullWidth") && 'width="100%"',
+    tableExtras.attributes,
+  ].filter(Boolean);
+  let wikitext = ["{|", ...tableAttributes].join(" ");
+
+  const caption = fromBoxText($("#wikitableWizardCaption").val() || "");
+  if (caption) {
+    const attributes = tableExtras.captionAttributes ? ` ${tableExtras.captionAttributes} |` : "";
+    wikitext += `\n|+${attributes}${attributes ? " " : ""}${isChecked("wikitableWizardCaptionBold") ? makeBold(caption) : caption}`;
+  }
+
+  const rows = $("#wikitableWizardTable tbody tr").get().map((element, rowIndex) => {
+    const row = $(element);
+    const isBold = row.find(".rowBold").prop("checked");
+    const isHeaderRow = rowIndex === 0 && isChecked("wikitableWizardHeaderRow");
+    const cells = row
+      .children("td")
+      .slice(2)
+      .get()
+      .map((cell) => $(cell))
+      .filter((cell) => !isMergedPlaceholder(cell))
+      .map((cell) => {
+        const text = fromBoxText(cell.find("input[type=text]").val() || "");
+        return {
+          text: isBold ? makeBold(text) : text,
+          colspan: getCellColSpan(cell),
+          rowspan: getCellRowSpan(cell),
+          attributes: cell.attr("data-cell-attributes") || "",
+          isHeader: isHeaderRow || cell.attr("data-header") === "true",
+        };
+      });
+    // Rows left empty at the end of the grid aren't wanted, but ones that the table came with are
+    const isWanted = cells.some((cell) => cell.text.trim()) || row.attr("data-row-empty") === "true";
+    return { cells, isWanted, attributes: getCurrentRowAttributes(row) };
+  });
+  while (rows.length && !rows[rows.length - 1].isWanted) rows.pop();
+
+  rows.forEach(({ cells, attributes }) => {
+    wikitext += `\n|-${attributes ? ` ${attributes}` : ""}${writeCells(cells)}`;
+  });
+  return `${wikitext}\n|}`;
 }
 
-function parseTSV(data) {
-  const newlinePlaceholder = "<br>";
+// Puts the new table where the old one (or the list it was made from) is in the editor. Resolves to whether it could.
+async function replaceTableInEditor(oldText, newText) {
+  const start = oldText.match(/^\s*/)[0];
+  const end = oldText.match(/\s*$/)[0];
+  const replace = (text) => {
+    const at = text.indexOf(oldText);
+    return at === -1 ? null : { at, text: text.slice(0, at) + start + newText + end + text.slice(at + oldText.length) };
+  };
 
-  // Replace newlines within quoted cells with a placeholder
-  data = data.replace(/"[^"]*"/g, (match) => match.replace(/\n/g, newlinePlaceholder));
-
-  // Split lines by \n
-  const lines = data.split("\n");
-
-  const parsedData = [];
-  let currentRow = [];
-
-  lines.forEach((line, lineIndex) => {
-    console.log(`Parsing line (TSV) ${lineIndex}: ${line}`);
-    let fields = line.split("\t");
-
-    fields.forEach((field, index) => {
-      console.log(`Field before processing: "${field}"`);
-      // Restore newlines from the placeholder
-      // field = field.replace(newlinePlaceholder, "\n");
-      currentRow.push(field);
-      console.log(`Processed field: ${field}`);
-    });
-
-    if (currentRow.length > 0) {
-      parsedData.push(currentRow);
-      console.log(`Completed row: ${currentRow}`);
-      currentRow = [];
+  if (enhancedEditorOn()) {
+    const editor = await readEnhancedEditor().catch(() => null);
+    if (editor) {
+      const replaced = replace(editor.text);
+      if (!replaced) return false;
+      if (await writeEnhancedEditor(replaced.text, replaced.at)) return true;
     }
-  });
+  }
 
-  console.log(`Parsed TSV data:`, parsedData);
-  return parsedData;
+  // Without the Enhanced Editor, or when it can't be reached: it's off while the box changes, so it picks that up
+  const toggle = enhancedEditorOn() ? $("#toggleMarkupColor") : $();
+  toggle.trigger("click");
+  const replaced = replace($("#wpTextbox1").val());
+  if (replaced) $("#wpTextbox1").val(replaced.text);
+  toggle.trigger("click");
+  return Boolean(replaced);
+}
+
+// The main button is Save Changes when a table in the editor is being changed, and otherwise the copy one
+function updateMainButtons() {
+  const isReplacing = Boolean(window.selectedTable);
+  $("#wikitableWizardGenerateAndReplaceTable").toggle(isReplacing);
+  $("#wikitableWizardGenerateAndCopyTable")
+    .toggleClass("btn-primary", !isReplacing)
+    .toggleClass("btn-secondary", isReplacing);
+}
+
+// Rows of values with something between them that quotes can protect, as spreadsheets write them:
+// "Boston, Massachusetts","Ann ""Annie"" Smith". Quotes that aren't around a whole value are just text.
+function parseSeparatedValues(data, delimiter) {
+  const text = data.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").replace(/\n+$/, "");
+  const rows = [[]];
+  for (let at = 0; at <= text.length; ) {
+    const quoted = text.slice(at).match(/^"((?:[^"]|"")*)"/);
+    const after = quoted && text[at + quoted[0].length];
+    let value;
+    if (quoted && (after === undefined || after === delimiter || after === "\n")) {
+      value = quoted[1].replace(/""/g, '"').replace(/\n/g, "<br>");
+      at += quoted[0].length;
+    } else {
+      let end = at;
+      while (end < text.length && text[end] !== delimiter && text[end] !== "\n") end++;
+      value = text.slice(at, end);
+      at = end;
+    }
+    rows[rows.length - 1].push(value.trim());
+    if (text[at] === "\n") rows.push([]);
+    at++;
+  }
+  return rows;
 }
 
 // Count the spaces that start a token and are not the last space of a four-space run.
@@ -1180,7 +1294,7 @@ function parseDelimitedText(data) {
   console.log(`Detected delimiter: ${delimiter}`);
 
   if (delimiter === "\t") {
-    return parseTSV(data);
+    return parseSeparatedValues(data, "\t");
   } else if (delimiter === " ") {
     const theData = data.split("\n").map((line) => splitLineIntoColumns(line));
     console.log(`Parsed space-separated data:`, theData);
@@ -1250,14 +1364,48 @@ function addHashesToRows(parsedRows) {
 function createwikitableWizardModal() {
   const modalHtml = `
     <div id="wikitableWizardModal" style="display:none">
-    <h2>Wikitable Wizard</h2>
-      <span id="wikitableWizardHelpButton"><img src="/images/icons/help.gif" alt="More information"></span>
-      <x class="wikitable-wizard-close">X</x>
-      <button id="wikitableWizardPaste" class="small" title="Copy a wikitable or a census list created by Sourcer, and click here to edit it and produce a new table">Paste Table or List</button>
-      <span class="small button" id="wikitableWizardFileDropZone">Drop a file here</span><input type="file" id="wikitableWizardFileInput" style="display:none;">
-      <button id="wikitableWizardAddRow" class="small">Add Row</button>
-      <button id="wikitableWizardAddColumn" class="small">Add Column</button>
-      <button id="wikitableWizardRowNumbers" class="small" title="Add a row numbers column on the left">Add Row Numbers</button>
+      <div class="wtw-title-bar">
+        <h2>Wikitable Wizard</h2>
+        <button type="button" id="wikitableWizardHelpButton" class="wtw-title-button" title="Help" aria-label="Help">?</button>
+        <button type="button" class="wikitable-wizard-close wtw-title-button" title="Close" aria-label="Close">&times;</button>
+      </div>
+      <div id="wikitableWizardDropHere" aria-hidden="true" style="display:none"><span>Drop your file here</span></div>
+      <div class="wtw-body">
+      <div id="wikitableWizardHelp">
+      <button type="button" class="wtw-help-close wtw-title-button" title="Close" aria-label="Close help">&times;</button>
+        <h3>Notes:</h3>
+        <p>You can copy a wikitable or a census list created by Sourcer, and click the "Paste Table or List" button to edit it and produce a new table. 
+        Census lists produced by Sourcer can be converted to tables, and the Wizard will try to produce an appropriate header row based on the content of the columns.</p>
+        <p>Alternatively, you can paste a different list of values. Each row should be on a new line, and values within rows should be separated by one of the following: a comma, a tab, or four spaces.</p>
+        <p>Copying and pasting (via the "Paste Table or List" button) a regular Excel or Sheets table should work fine.</p>
+        <p>In the profile editor, you can select a unique portion of a table to get a "Wikitable Wizard" button.  Click this to import the table into the Wizard. </p> 
+        <p>When you're done, click the "Generate and Copy Table" button to copy the table to your clipboard, or (when you've started by selecting a table in the profile editor) the "Save Changes" button to replace the current table with the new one.</p>
+        <p>Other points to note:</p>
+        <ul>
+          <li>Columns and rows can be moved by dragging the dotted handles: above each column, and at the left of each row.</li>
+          <li>With the keyboard: go to a handle (Tab, or click it) and press the arrow keys to move its row or column.</li>
+          <li>The arrows button above a column sorts the rows by it. Click it again to reverse the order.</li>
+          <li>Right-clicking in a cell will give you a menu of actions including copy/paste, row and column insertion or deletion, plus Merge Right, Merge Down, and Unmerge Cell. You can also align the column there, and give that one cell its own colors.</li>
+          <li>Enter goes down a row. Tab in the last cell adds a row. &crarr; in a cell is a line break: press Shift and Enter to add one.</li>
+          <li>Preview shows about how the table will look on the page.</li>
+          <li>The 'sortable' class will make the table sortable.</li>
+          <li>The 'wikitable' class will make the table look like a wikitable.  It will also make it available to the WBE's Table Filters and Sorting feature.</li>
+          <li>Each row has two color boxes: its background and its text. Click one to pick a standard color or any other. White background and black text mean no color. The &times; next to a row's colors removes its text color. Text color uses inline styling, which WikiTree <a href="https://${mainDomain}/wiki/Help:HTML_and_Inline_CSS" target="_blank">strongly recommends against</a> on Open profiles.</li>
+          <li>Use Add Row Numbers to insert an auto-updating number column on the left; click Remove Row Numbers to take it out.</li>
+          <li>While merged cells are present, row and column dragging is disabled so merges do not get corrupted.</li>
+          <li>You can move this popup window by dragging the title bar.</li>
+          <li>There are four ways to close this Notes section: ?, Escape, &times;, and double-click.</li>
+          </ul>
+        <p>Please <a href="https://${mainDomain}/wiki/Beacall-6">let me know</a> if you find any bugs.</p>
+        </div>
+      <div class="wtw-tools">
+      <button type="button" id="wikitableWizardPaste" class="btn btn-secondary btn-sm" title="Copy a wikitable or a census list created by Sourcer, and click here to edit it and produce a new table">Paste Table or List</button>
+      <button type="button" class="btn btn-secondary btn-sm" id="wikitableWizardOpenFile" title="Choose a spreadsheet, CSV or text file. You can also drop one anywhere on this popup.">Open a File</button><input type="file" id="wikitableWizardFileInput" accept=".xlsx,.xls,.ods,.csv,.tsv,.txt" style="display:none;">
+      <button type="button" id="wikitableWizardAddRow" class="btn btn-secondary btn-sm">Add Row</button>
+      <button type="button" id="wikitableWizardAddColumn" class="btn btn-secondary btn-sm">Add Column</button>
+      <button type="button" id="wikitableWizardRowNumbers" class="btn btn-secondary btn-sm" title="Add a row numbers column on the left">Add Row Numbers</button>
+      </div>
+      <div class="wtw-options">
       <label for="wikitableWizardHeaderRow">
       <input type="checkbox" id="wikitableWizardHeaderRow">
       Use first row as headers
@@ -1272,57 +1420,57 @@ function createwikitableWizardModal() {
       <fieldset id='classes'>Classes:
         <label><input type="checkbox" id="wikitableWizardSortable"> sortable</label>
         <label><input type="checkbox" id="wikitableWizardWikitableClass"> wikitable</label>
-        <small>Right-click in a cell for more actions</small>
       </fieldset>  
-      <div id="wikitableWizardHelp">
-      <x>x</x>
-        <h3>Notes:</h3>
-        <p>You can copy a wikitable or a census list created by Sourcer, and click the "Paste Table or List" button to edit it and produce a new table. 
-        Census lists produced by Sourcer can be converted to tables, and the Wizard will try to produce an appropriate header row based on the content of the columns.</p>
-        <p>Alternatively, you can paste a different list of values. Each row should be on a new line, and values within rows should be separated by one of the following: a comma, a tab, or four spaces.</p>
-        <p>Copying and pasting (via the "Paste Table or List" button) a regular Excel or Sheets table should work fine.</p>
-        <p>In the profile editor, you can select a unique portion of a table to get a "Wikitable Wizard" button.  Click this to import the table into the Wizard. 
-        Note: With the Enhanced Editor on, this will import the table as it was when the page loaded.</p> 
-        <p>When you're done, click the "Generate and Copy Table" button to copy the table to your clipboard, or (when you've started by selecting a table in the profile editor) the "Generate and Replace Current Table" button to replace the current table with the new one.</p>
-        <p>Other points to note:</p>
-        <ul>
-          <li>Columns and rows can be moved by grabbing the handle at the top or on the left.</li>
-          <li>Right-clicking in a cell will give you a menu of actions including copy/paste, row and column insertion or deletion, plus Merge Right, Merge Down, and Unmerge Cell.</li>
-          <li>The 'sortable' class will make the table sortable.</li>
-          <li>The 'wikitable' class will make the table look like a wikitable.  It will also make it available to the WBE's Table Filters and Sorting feature.</li>
-          <li>Use Add Row Numbers to insert an auto-updating number column on the left; click Remove Row Numbers to take it out.</li>
-          <li>While merged cells are present, row and column dragging is disabled so merges do not get corrupted.</li>
-          <li>You can move this popup window by dragging the title bar.</li>
-          <li>There are four ways to close this Notes section: ?, Escape, 'x', and double-click.</li>
-          </ul>
-        <p>Please <a href="https://${mainDomain}/wiki/Beacall-6">let me know</a> if you find any bugs.</p>
-        </div>
+      <small class="wtw-tips">Drop a file anywhere on this popup to open it. Right-click in a cell for more actions.</small>
+      </div>
+      <div id="wikitableWizardWarning" role="alert" style="display:none"></div>
+      ${getColorListHtml("wikitableWizardBgColors", bgColors)}
+      ${getColorListHtml("wikitableWizardTextColors", textColors)}
       <table id="wikitableWizardTable"></table>
-      <button id="wikitableWizardGenerateAndCopyTable" class="small">Generate and Copy Table</button>
-      <button id="wikitableWizardGenerateAndReplaceTable" title="Generate the table and replace the table in the profile editor with the generated table" class="small">Save Changes</button>
-      <button id="wikitableWizardReset" class="small" title="Return to an empty 5x5 grid">Reset</button>
-      <button id="wikitableWizardUndo" class="small" title="Undo the latest change">Undo</button>
+      <div id="wikitableWizardAdvice" role="status" style="display:none"></div>
+      <div class="wtw-tools">
+      <button type="button" id="wikitableWizardGenerateAndCopyTable" class="btn btn-secondary btn-sm">Generate and Copy Table</button>
+      <button type="button" id="wikitableWizardGenerateAndReplaceTable" title="Generate the table and replace the table in the profile editor with the generated table" class="btn btn-primary btn-sm">Save Changes</button>
+      <button type="button" id="wikitableWizardPreviewButton" class="btn btn-secondary btn-sm" title="Show the finished table" aria-expanded="false">Preview</button>
+      <button type="button" id="wikitableWizardReset" class="btn btn-secondary btn-sm" title="Return to an empty 5x5 grid">Reset</button>
+      <button type="button" id="wikitableWizardUndo" class="btn btn-secondary btn-sm" title="Undo the latest change" style="display:none">Undo</button>
+      <button type="button" id="wikitableWizardRedo" class="btn btn-secondary btn-sm" title="Put back what was undone" style="display:none">Redo</button>
+      </div>
+      <div id="wikitableWizardPreview" style="display:none"><p>About how it will look. Templates and images show as text.</p><div></div></div>
+      <div id="wikitableWizardStatus" role="status"></div>
       <textarea id="wikitableWizardWikitable"></textarea>
+      </div>
     </div>
   `;
 
   $("#toolbar").after(modalHtml);
-  $("#wikitableWizardModal").draggable({
-    handle: "h2",
+  // The CSS keeps the popup in the middle; from the first drag it stays where it's put
+  $("#wikitableWizardModal .wtw-title-bar").on("mousedown", function () {
+    const modal = $("#wikitableWizardModal");
+    const { left, top } = modal.get(0).getBoundingClientRect();
+    modal.css({ left, top, right: "auto", margin: 0 });
   });
-  if (window.selectedTable) {
-    $("#wikitableWizardGenerateAndReplaceTable").show();
-  }
+  $("#wikitableWizardModal").draggable({
+    handle: ".wtw-title-bar",
+    containment: "window",
+    scroll: false,
+  });
+  // The closed hand stays for the whole drag, whatever the pointer passes over
+  const setGrabbing = (isGrabbing) => $("body").toggleClass("wtw-grabbing", isGrabbing);
+  $("#wikitableWizardModal").on(
+    "mousedown",
+    ".wtw-title-bar, #wikitableWizardTable:not(.wtw-locked) .handle, #wikitableWizardTable:not(.wtw-locked) thead th:not(.wikitableWizardUI)",
+    (e) => setGrabbing(e.button === 0 && !$(e.target).is("button"))
+  );
+  $(document)
+    .off("mouseup.wikitableWizard")
+    .on("mouseup.wikitableWizard", () => setGrabbing(false));
+  updateMainButtons();
 
   createBasicTable();
   updateRowNumberButtonLabel();
 
   const theTable = $("#wikitableWizardTable");
-  const theTableBody = $("#wikitableWizardTable tbody");
-
-  theTable.off("change").on("change", ".rowBgColor", function () {
-    updateRowColor($(this));
-  });
 
   theTable.off("change").on("change", ".rowBold", function () {
     updateRowBold($(this));
@@ -1343,22 +1491,23 @@ function createwikitableWizardModal() {
           return;
         }
 
-        let parsedData;
-        let wikiTableData = null;
+        const tables = findTables(text);
+        // (a table with its end missing is worth a try)
+        const table = tables[0] || (/^\{\|/.test(text) ? text : "");
+        if (table) {
+          const wikiTableData = parseWikiTableData(table);
+          renderTableFromData(null, wikiTableData);
 
-        // Detect if it's a Wikitable format
-        if (text.includes("{|") && text.includes("|-")) {
-          console.log("Detected Wikitable format.");
-          wikiTableData = parseWikiTableData(text);
-          parsedData = wikiTableData.data.rows.map((row) => row.cells);
+          const losses = findLosses(readTable(table), readTable(getTableWikitext()));
+          if (losses.length) {
+            showWarning("The Wizard can't keep everything in this table. If you use the new one, these will be lost or changed:", losses);
+          } else if (text !== table) {
+            showWarning("Only the first table was opened. Any other text or tables you copied with it were left out.");
+          }
+          tableHistory.states[tableHistory.at].warning = $("#wikitableWizardWarning").html();
         } else {
-          // Handle CSV, TSV, or space-separated text
-          console.log("Checking for CSV, TSV, or space-separated values.");
-          parsedData = parseDelimitedText(text);
+          renderTableFromData(parseDelimitedText(text));
         }
-
-        // Render the table with parsed data
-        renderTableFromData(parsedData, wikiTableData);
       } catch (err) {
         console.error("Error reading clipboard:", err);
         showCopyMessage("Failed to read clipboard", 1);
@@ -1368,161 +1517,18 @@ function createwikitableWizardModal() {
       $("#wikitableWizardWikitable").text("").slideUp();
     });
 
+  // The table's wikitext, also shown under the grid; "" when there is nothing in it
   function generateTable() {
-    const nonEmptyCells = $(".cell").filter(function () {
-      return $(this).val() !== "";
-    }).length;
-    if (nonEmptyCells === 0) {
+    if (!$("#wikitableWizardTable .cell").get().some((input) => input.value)) {
       showCopyMessage("The table is empty...", 1);
-      return;
+      return "";
     }
-
-    const isSortable = $("#wikitableWizardSortable").prop("checked");
-    const isWikitableClass = $("#wikitableWizardWikitableClass").prop("checked");
-    const data = [];
-    const rowStyles = [];
-    let rowNum = 0;
-    const isHeaderRow = $("#wikitableWizardHeaderRow").prop("checked");
-    const hasMergedCells = tableHasMergedCells();
-
-    const tableCellPadding = $("#wikitableWizardCellPadding").val();
-    let tableCellPaddingBit = "";
-    if (tableCellPadding) {
-      tableCellPaddingBit = `cellpadding="${tableCellPadding}" `;
-    }
-
-    const tableBorderWidth = $("#wikitableWizardBorderWidth").val();
-    let tableBorderWidthBit = "";
-    if (tableBorderWidth) {
-      tableBorderWidthBit = `border="${tableBorderWidth}" `;
-    }
-
-    const caption = $("#wikitableWizardCaption").val();
-    const isCaptionBold = $("#wikitableWizardCaptionBold").prop("checked");
-
-    $("#wikitableWizardTable tbody tr").each(function () {
-      const row = [];
-      $(this)
-        .find("td")
-        .slice(2)
-        .each(function () {
-          const cell = $(this);
-          if (isMergedPlaceholder(cell)) {
-            return;
-          }
-
-          row.push({
-            text: cell.find("input[type=text]").val() || "",
-            colspan: getCellColSpan(cell),
-            rowspan: getCellRowSpan(cell),
-          });
-        });
-      data.push(row);
-
-      const isBold = $(this).find(".rowBold").prop("checked");
-      const bgColor = $(this).find(".rowBgColor").val() || "#ffffff";
-      rowStyles.push({ isBold, bgColor });
-    });
-    const isFullWidth = $("#wikitableWizardFullWidth").prop("checked");
-    let fullWidthBit = "";
-    if (isFullWidth) {
-      fullWidthBit = 'width="100%" ';
-    }
-    let classBit = "";
-    if (isWikitableClass || isSortable) {
-      const classArray = [isWikitableClass ? "wikitable" : "", isSortable ? "sortable" : ""];
-      const classString = classArray.filter((item) => item !== "").join(" ");
-      classBit = `class="${classString}" `;
-    }
-    let formattedContent = `{| ${classBit}${tableBorderWidthBit}${tableCellPaddingBit}${fullWidthBit}`.trim();
-    // Include the table's style if it exists
-    // Retrieve the hash for the current row
-    const rowHash = $(this).data("rowHash");
-
-    // Retrieve the style for the current row using the hash
-    const rowStyle = globalWikiTableStyles.rowStyles[rowHash] || "";
-
-    // Generate the row with the appropriate style
-    formattedContent += ` ${rowStyle}`;
-
-    if (caption) {
-      formattedContent += "\n|+";
-      if (isCaptionBold) formattedContent += " '''";
-      formattedContent += caption;
-      if (isCaptionBold) formattedContent += "''' ";
-    }
-
-    // Find the last non-empty row index
-    let lastNonEmptyRowIndex = data.length - 1;
-    while (lastNonEmptyRowIndex >= 0) {
-      const row = data[lastNonEmptyRowIndex];
-      if (Array.isArray(row) && row.every((cell) => (cell.text + " ").trim() === "")) {
-        lastNonEmptyRowIndex--;
-      } else {
-        break;
-      }
-    }
-
-    data.forEach((row, rowIndex) => {
-      // Ignore empty rows
-      // if (row.every((cell) => cell.trim() === "")) return;
-      rowNum++;
-
-      if (rowIndex > lastNonEmptyRowIndex) {
-        // This is an empty row at the end, ignore it
-        return;
-      }
-
-      // Start the row with row styles if available
-      if (globalWikiTableStyles.rowStyles[rowIndex]) {
-        formattedContent += `\n|-${globalWikiTableStyles.rowStyles[rowIndex]}`;
-      } else {
-        formattedContent += "\n|-";
-      }
-
-      const style = rowStyles[rowIndex];
-      if (style.bgColor && style.bgColor !== "#ffffff") {
-        formattedContent += ` bgcolor=${style.bgColor}`;
-      }
-
-      if (isHeaderRow && rowIndex === 0) {
-        const headerCells = row.map((cell) => {
-          const cellText = style.isBold && cell.text ? `'''${cell.text}'''` : cell.text;
-          const cellAttributes = [];
-          if (cell.colspan > 1) {
-            cellAttributes.push(`colspan="${cell.colspan}"`);
-          }
-          if (cell.rowspan > 1) {
-            cellAttributes.push(`rowspan="${cell.rowspan}"`);
-          }
-          return `${cellAttributes.join(" ")}${cellAttributes.length ? " | " : ""}${cellText}`;
-        });
-        formattedContent += `\n! ${headerCells.join(" !! ")}`;
-      } else {
-        const dataCells = row.map((cell) => {
-          const cellText = style.isBold && cell.text ? `'''${cell.text}'''` : cell.text;
-          const cellAttributes = [];
-          if (cell.colspan > 1) {
-            cellAttributes.push(`colspan="${cell.colspan}"`);
-          }
-          if (cell.rowspan > 1) {
-            cellAttributes.push(`rowspan="${cell.rowspan}"`);
-          }
-          return `${cellAttributes.join(" ")}${cellAttributes.length ? " | " : ""}${cellText}`;
-        });
-        formattedContent += `\n| ${dataCells.join(" || ")}`;
-      }
-    });
-
-    formattedContent += "\n|}";
-    rowNum++;
+    const wikitext = getTableWikitext();
     $("#wikitableWizardWikitable")
-      .text(formattedContent)
-      .css("height", `${rowNum * 3.8}em`)
+      .text(wikitext)
+      .css("height", `${wikitext.split("\n|-").length * 3.8}em`)
       .slideDown();
-
-    const wikitableContent = formattedContent;
-    return wikitableContent;
+    return wikitext;
   }
 
   $("#wikitableWizardGenerateAndCopyTable")
@@ -1531,6 +1537,7 @@ function createwikitableWizardModal() {
       e.preventDefault();
 
       const wikitableContent = generateTable();
+      if (!wikitableContent) return;
 
       try {
         await copyToClipboard(wikitableContent); // background-safe
@@ -1543,25 +1550,22 @@ function createwikitableWizardModal() {
 
   $("#wikitableWizardGenerateAndReplaceTable")
     .off("click")
-    .on("click", function (e) {
+    .on("click", async function (e) {
       e.preventDefault();
-      const wikitableContent = generateTable();
-      // Replace the selected table with the new table
-      // Switch off the Enhanced Editor if it's on
-      let enhanced = false;
-      let enhancedEditorButton = $("#toggleMarkupColor");
-      if (enhancedEditorButton.attr("value") == "Turn Off Enhanced Editor") {
-        enhancedEditorButton.trigger("click");
-        enhanced = true;
+      const wikitext = generateTable();
+      if (!wikitext) return;
+
+      if (await replaceTableInEditor(window.selectedTable, wikitext)) {
+        window.selectedTable = null; // (what it was isn't there now)
+        updateMainButtons();
+        showWarning();
+        $("#wikitableWizardModal").slideUp();
+      } else {
+        showWarning(
+          "Nothing was saved: the table you started from isn't in the editor any more. Has it been changed there? You can use Generate and Copy Table and paste this one in yourself."
+        );
+        $("#wikitableWizardModal").scrollTop(0);
       }
-      const currentBio = $("#wpTextbox1").val();
-      const newBio = currentBio.replace(window.selectedTable, wikitableContent);
-      $("#wpTextbox1").val(newBio);
-      // Switch Enhanced Editor back on if it was on
-      if (enhanced) {
-        enhancedEditorButton.trigger("click");
-      }
-      $("#wikitableWizardModal").slideUp();
     });
 
   $(".wikitable-wizard-close")
@@ -1589,21 +1593,18 @@ function createwikitableWizardModal() {
         return;
       }
 
-      // Save the current table state before adding a row
-      const currentTableState = theTable.html();
-      changeStack.push({ type: "tableState", content: currentTableState });
-      // Update Undo button visibility
-      toggleUndoButton();
 
       let rowHtml = `
       <tr>
       ${rowBoldCell}
-      ${rowBgColorCell}`;
+      ${rowColorsCell}`;
       $("#wikitableWizardTable tr:first-child td:not(:first-child):not(:nth-child(2))").each(function () {
         rowHtml += `${emptyCell}\n`;
       });
       rowHtml += `</tr>\n`;
-      theTableBody.append(rowHtml);
+      // (looked up now: Reset and Undo replace the tbody)
+      theTable.children("tbody").append(rowHtml);
+      showExistingStyles();
 
       // Auto-update row numbers if they exist
       autoUpdateRowNumbers();
@@ -1634,11 +1635,6 @@ function createwikitableWizardModal() {
         return;
       }
 
-      // Save the current table state before adding a column
-      const currentTableState = theTable.html();
-      changeStack.push({ type: "tableState", content: currentTableState });
-      // Update Undo button visibility
-      toggleUndoButton();
 
       $("#wikitableWizardTable tbody tr").each(function () {
         const row = $(this);
@@ -1652,117 +1648,43 @@ function createwikitableWizardModal() {
 
       // Add a new header cell
       const theTableHeadRow = $("#wikitableWizardTable thead tr");
-      theTableHeadRow.append(`<th class="wtw-col-handle">===</th>`);
+      theTableHeadRow.append(columnHandle);
 
       // Update the header row
       updateHeaderRow();
       setupSorting();
+      showExistingStyles();
     });
 
   $(document)
-    .off("input")
-    .on("input", ".rowBgColor", function () {
-      const pickedColor = $(this).val(); // Get the picked color
-      const row = $(this).closest("tr"); // Get the corresponding row
-      row.find("td:not(:first-child):not(:nth-child(2)) input").css("background-color", pickedColor); // Update the background color of the containing cells
-    });
+    .off("input.wikitableWizard")
+    .on("input.wikitableWizard", ".rowBgColor, .rowTextColor", showExistingStyles);
 
-  // Event handler for undoing a deletion
+  theTable.off("click.textReset").on("click.textReset", ".rowTextReset", function (e) {
+    e.preventDefault();
+    removeTextColor($(this).closest("tr"));
+  });
+
   $("#wikitableWizardUndo")
     .off("click")
     .on("click", function (e) {
       e.preventDefault();
-      if (changeStack.length === 0) return; // No deleted items to undo
-      const lastChange = changeStack.pop();
-
-      if (lastChange.type === "tableState") {
-        // Restore the last saved table state
-        theTable.html(lastChange.content);
-
-        // Restore dynamic state
-        if (lastChange.dynamicState) {
-          for (const [id, value] of Object.entries(lastChange.dynamicState)) {
-            const elem = $(`#${id}`);
-            if (elem.attr("type") === "checkbox") {
-              elem.prop("checked", value);
-            } else {
-              elem.val(value);
-            }
-          }
-        }
-      }
-
-      if (lastChange.type === "row") {
-        const rowIndex = lastChange.index;
-        if (rowIndex === 0) {
-          theTableBody.prepend(lastChange.content);
-        } else {
-          $("#wikitableWizardTable tbody tr")
-            .eq(rowIndex - 1)
-            .after(lastChange.content);
-        }
-      } else if (lastChange.type === "column") {
-        $("#wikitableWizardTable tbody tr").each(function (rowIndex) {
-          $(this)
-            .find("td")
-            .eq(lastChange.index - 1)
-            .after(lastChange.content[rowIndex]);
-        });
-      } else if (lastChange.type === "paste") {
-        // Undo the paste action
-        lastChange.cell.val(lastChange.content);
-      } else if (lastChange.type === "inputChange") {
-        // Undo the input change
-        const cell = $("#wikitableWizardTable tbody tr")
-          .eq(lastChange.row)
-          .find("td")
-          .eq(lastChange.col)
-          .find(`input[type='${lastChange.inputType}']`);
-
-        if (lastChange.inputType === "checkbox") {
-          cell.prop("checked", lastChange.oldValue);
-          if (cell.hasClass("rowBold")) {
-            updateRowBold(cell);
-          }
-        } else {
-          cell.val(lastChange.oldValue);
-          // If it's a color input, update the background color of cells in the row
-          if (lastChange.inputType === "color") {
-            updateRowColor(cell);
-          }
-        }
-        cell.data("previousValue", lastChange.oldValue); // Update the previous value
-      } else if (lastChange.type === "columnMove") {
-        // Capture the current state
-        const movedColumn = $("#wikitableWizardTable th").eq(lastChange.newIndex).detach();
-
-        // Reinsert the column at the old position
-        $("#wikitableWizardTable th").eq(lastChange.oldIndex).before(movedColumn);
-
-        // Do the same for each row in the table body
-        $("#wikitableWizardTable tbody tr").each(function () {
-          const movedTD = $(this).find("td").eq(lastChange.newIndex).detach();
-          $(this).find("td").eq(lastChange.oldIndex).before(movedTD);
-        });
-      } else if (lastChange.type === "rowMove") {
-        // Capture the moved row
-        const movedRow = $("#wikitableWizardTable tbody tr").eq(lastChange.newIndex).detach();
-
-        // Reinsert the row at its old position
-        if (lastChange.oldIndex === 0) {
-          $("#wikitableWizardTable tbody").prepend(movedRow);
-        } else {
-          $("#wikitableWizardTable tbody tr")
-            .eq(lastChange.oldIndex - 1)
-            .after(movedRow);
-        }
-      }
-
-      // Update Undo button visibility
-      toggleUndoButton();
-      refreshSorting();
-      updateRowNumberButtonLabel();
+      goToState(-1);
     });
+  $("#wikitableWizardRedo")
+    .off("click")
+    .on("click", function (e) {
+      e.preventDefault();
+      goToState(1);
+    });
+  // (on the document, so after the handlers that make the changes)
+  $(document)
+    .off(".wikitableWizardHistory")
+    .on(
+      "change.wikitableWizardHistory click.wikitableWizardHistory",
+      "#wikitableWizardModal, #wikitableContextMenu",
+      recordState
+    );
 
   // Attach the reset function to the Reset button
   $("#wikitableWizardReset")
@@ -1772,42 +1694,58 @@ function createwikitableWizardModal() {
       resetTable();
     });
 
-  theTable.off("keydown").on("keydown", "input", function (e) {
-    const currentCell = $(this).closest("td");
-    const currentRow = $(this).closest("tr");
-    let nextCell, nextRow;
-
-    switch (e.key) {
-      case "ArrowUp":
-        nextRow = currentRow.prev("tr");
-        if (nextRow.length > 0) {
-          nextRow.find("td").eq(currentCell.index()).find("input").trigger("focus");
-        }
-        break;
-
-      case "ArrowDown":
-        nextRow = currentRow.next("tr");
-        if (nextRow.length > 0) {
-          nextRow.find("td").eq(currentCell.index()).find("input").trigger("focus");
-        }
-        break;
-
-      default:
-        break;
-    }
+  theTable.off("keydown").on("keydown", "tbody input", handleCellKey);
+  theTable.on("keydown", ".handle, th.wtw-col-handle", handleMoveKey);
+  // (jQuery UI stops a click from focusing them)
+  theTable.on("click", ".handle, th.wtw-col-handle", function () {
+    this.focus();
   });
-  $("#wikitableWizardHeaderRow")
-    .off("change")
-    .on("change", function () {
-      $("#wikitableWizardTable .useHeaderRow").removeClass("useHeaderRow");
-      if ($(this).prop("checked")) {
-        $("#wikitableWizardTable tbody tr:first-child").addClass("useHeaderRow");
-      }
+  theTable.on("click", ".wtw-sort", function (e) {
+    e.preventDefault();
+    e.stopPropagation();
+    sortRows($(this).closest("th").index());
+    recordState();
+  });
+  $("#wikitableWizardModal")
+    .off("keydown.wikitableWizard")
+    // (Enter in a box would submit the edit form that the popup is in)
+    .on("keydown.wikitableWizard", "input", (e) => {
+      if (e.key === "Enter") e.preventDefault();
     });
+
+  theTable.off("focusin focusout input mouseover");
+  theTable.on("focusin input", "input.cell", function () {
+    growCell(this);
+  });
+  theTable.on("focusout", "input.cell", function () {
+    shrinkCell(this);
+  });
+  theTable.on("mouseover", "input.cell", function () {
+    const isCut = this.scrollWidth > this.clientWidth || this.value.includes(lineBreak);
+    this.title = isCut ? fromBoxText(this.value) : "";
+  });
+
+  $("#wikitableWizardPreviewButton")
+    .off("click")
+    .on("click", function (e) {
+      e.preventDefault();
+      const panel = $("#wikitableWizardPreview");
+      const isOpen = panel.toggleClass("wtw-open").hasClass("wtw-open");
+      panel.toggle(isOpen);
+      $(this)
+        .text(isOpen ? "Hide Preview" : "Preview")
+        .attr("aria-expanded", String(isOpen));
+      showPreview();
+      if (isOpen) panel.get(0).scrollIntoView({ block: "nearest" });
+    });
+
+  setupFileDrop();
 
   $("#wikitableWizardHelpButton")
     .off("click")
     .on("click", function () {
+      // (the notes are at the top)
+      $("#wikitableWizardModal").scrollTop(0);
       $("#wikitableWizardHelp").slideToggle();
     });
 
@@ -1819,15 +1757,16 @@ function createwikitableWizardModal() {
       $(this).slideUp();
     });
 
-  $("#wikitableWizardHelp x")
+  $("#wikitableWizardHelp .wtw-help-close")
     .off("click")
     .on("click", function () {
       $("#wikitableWizardHelp").slideUp();
     });
 
-  $("#wikitableWizardModal h2")
+  $("#wikitableWizardModal .wtw-title-bar")
     .off("dblclick")
     .on("dblclick", function (e) {
+      if ($(e.target).is("button")) return;
       e.preventDefault();
       e.stopPropagation();
       $("#wikitableWizardModal").slideUp();
@@ -1837,9 +1776,8 @@ function createwikitableWizardModal() {
     setupSorting();
   });
 
-  $("#wikitableWizardCaptionBold")
-    .off("change")
-    .on("change", function () {
+  // (Undo and Reset replace what's in the table, so the handlers are on the table itself)
+  theTable.on("change", "#wikitableWizardCaptionBold", function () {
       if ($(this).prop("checked")) {
         $("#wikitableWizardCaption").addClass("bold");
       } else {
@@ -1847,42 +1785,7 @@ function createwikitableWizardModal() {
       }
     });
 
-  $("#wikitableWizardCaption")
-    .off("change")
-    .on("change", function () {
-      $(this).val($(this).val());
-    });
-
-  // Listen for changes on any input elements
-  $("#wikitableWizardTable").on("change", "input", function () {
-    const currentInput = $(this);
-    const inputType = currentInput.attr("type");
-    const currentRow = currentInput.closest("tr").index();
-    const currentCol = currentInput.closest("td").index();
-    let newValue;
-
-    if (inputType === "checkbox") {
-      newValue = currentInput.prop("checked");
-    } else {
-      newValue = currentInput.val();
-    }
-
-    const previousValue = currentInput.data("previousValue") || "";
-
-    changeStack.push({
-      type: "inputChange",
-      inputType,
-      row: currentRow,
-      col: currentCol,
-      oldValue: previousValue,
-      newValue,
-    });
-
-    currentInput.data("previousValue", newValue); // Update the previous value
-
-    // Update Undo button visibility
-    toggleUndoButton();
-  });
+  recordState();
 
   if (window.selectedTable) {
     $("#wikitableWizardPaste").trigger("click");
@@ -1890,7 +1793,174 @@ function createwikitableWizardModal() {
 
   closeWithEscape();
   $("#wikitableWizardModal").slideDown();
-  scrollToElement();
+}
+
+// Tells screen readers what a key or a button did
+function announce(message) {
+  $("#wikitableWizardStatus").text(message);
+}
+
+function handleCellKey(e) {
+  if (e.originalEvent?.isComposing) return; // (choosing a character, in Japanese for example)
+  const input = $(this);
+  const row = input.closest("tr");
+  const columnIndex = input.closest("td").index();
+  const isCell = input.is(".cell");
+  const focusRow = (nextRow) => nextRow.children().eq(columnIndex).find("input").first().trigger("focus");
+
+  if (e.key === "Enter" && e.shiftKey && isCell) {
+    this.setRangeText(lineBreak, this.selectionStart, this.selectionEnd, "end");
+    input.trigger("input").trigger("change");
+  } else if (e.key === "ArrowUp") {
+    focusRow(row.prev("tr"));
+  } else if (e.key === "ArrowDown" || (e.key === "Enter" && isCell)) {
+    focusRow(row.next("tr"));
+  } else if (e.key === "Tab" && !e.shiftKey && isCell) {
+    const isLast = !row.next("tr").length && !input.closest("td").next().length;
+    const isEmpty = row.find(".cell").get().every((cell) => !cell.value);
+    // (from an empty last row, Tab goes on to the buttons, or it would never leave the grid)
+    if (!isLast || isEmpty || tableHasMergedCells()) return;
+    e.preventDefault();
+    $("#wikitableWizardAddRow").trigger("click");
+    // The first cell to fill in, so not a row number
+    row.next("tr").find("td:not(.wtw-number-cell) > .cell").first().trigger("focus");
+    announce("Row added");
+  }
+}
+
+// Arrow keys on a handle move its row or column
+function handleMoveKey(e) {
+  if (e.target !== this || tableHasMergedCells()) return;
+  const isRow = $(this).is(".handle");
+  const [back, forward] = isRow ? ["ArrowUp", "ArrowDown"] : ["ArrowLeft", "ArrowRight"];
+  if (e.key !== back && e.key !== forward) return;
+  e.preventDefault();
+
+  if (isRow) {
+    const row = $(this).closest("tr");
+    const other = e.key === back ? row.prev("tr") : row.next("tr");
+    if (!other.length) return;
+    if (e.key === back) other.before(row);
+    else other.after(row);
+    autoUpdateRowNumbers();
+    showStyleAdvice(); // (it names rows by number)
+    announce(`Row moved to ${row.index() + 1} of ${row.siblings().length + 1}`);
+  } else {
+    const index = $(this).index();
+    const newIndex = index + (e.key === back ? -1 : 1);
+    const rows = $("#wikitableWizardTable thead tr, #wikitableWizardTable tbody tr");
+    if (newIndex < 2 || newIndex >= rows.first().children().length) return;
+    rows.each(function () {
+      const cells = $(this).children();
+      if (newIndex < index) cells.eq(newIndex).before(cells.eq(index));
+      else cells.eq(newIndex).after(cells.eq(index));
+    });
+    announce(`Column moved to ${newIndex - 1} of ${rows.first().children().length - 2}`);
+  }
+  this.focus();
+  recordState();
+}
+
+// Sorts the rows by a column: up, or down when they're in order already. Headings stay at the top.
+function sortRows(columnIndex) {
+  if (tableHasMergedCells()) {
+    showCopyMessage("Unmerge cells before sorting.", 1);
+    return;
+  }
+  const body = $("#wikitableWizardTable tbody");
+  let rows = body.children("tr").get();
+  const getTexts = (row) => [...row.querySelectorAll("input.cell")].map((input) => fromBoxText(input.value));
+  const first = $(rows[0]);
+  const hasHeadings =
+    $("#wikitableWizardHeaderRow").prop("checked") ||
+    first.is(".headerRow") ||
+    first.children("[data-header]").length > 0 ||
+    looksLikeHeadings(rows.filter((row) => getTexts(row).some(Boolean)).map(getTexts));
+  if (hasHeadings) rows = rows.slice(1);
+
+  // Empty rows stay at the end
+  const empty = rows.filter((row) => !getTexts(row).some(Boolean));
+  rows = rows.filter((row) => !empty.includes(row));
+  const order = getSortedOrder(rows.map((row) => getTexts(row)[columnIndex - 2]));
+  body.append([...order.map((index) => rows[index]), ...empty]);
+  autoUpdateRowNumbers();
+  showStyleAdvice(); // (it names rows by number)
+  announce("Rows sorted");
+}
+
+// While it's being typed in, a cell with a lot in it spreads over its neighbors. The columns stay as they are:
+// what is added to its width is taken off its margins.
+function growCell(input) {
+  shrinkCell(input);
+  if (input.scrollWidth <= input.clientWidth) return;
+  const box = input.getBoundingClientRect();
+  const modal = document.getElementById("wikitableWizardModal").getBoundingClientRect();
+  const [left, right] = [Math.max(modal.left, 0) + 16, Math.min(modal.right, window.innerWidth) - 32];
+  const wanted = Math.min(input.scrollWidth + 24, right - left);
+  if (wanted <= box.width) return;
+  const extraLeft = Math.min(Math.max(0, box.left + wanted - right), Math.max(0, box.left - left));
+  const extraRight = wanted - box.width - extraLeft;
+  input.classList.add("wtw-grown");
+  $(input).css({
+    width: `${wanted}px`,
+    marginLeft: `${-extraLeft}px`,
+    marginRight: `${-extraRight}px`,
+  });
+}
+
+function shrinkCell(input) {
+  if (!input.classList.contains("wtw-grown")) return;
+  input.classList.remove("wtw-grown");
+  $(input).css({ width: "", marginLeft: "", marginRight: "" });
+}
+
+// The whole popup takes a dropped file, and says so while one is over it
+function setupFileDrop() {
+  const modal = $("#wikitableWizardModal");
+  const overlay = $("#wikitableWizardDropHere");
+  const hasFile = (e) => [...(e.originalEvent.dataTransfer?.types || [])].includes("Files");
+  modal
+    .off(".wikitableWizardDrop")
+    .on("dragenter.wikitableWizardDrop dragover.wikitableWizardDrop", function (e) {
+      if (!hasFile(e)) return;
+      e.preventDefault();
+      e.originalEvent.dataTransfer.dropEffect = "copy";
+      const { left, top, width, height } = this.getBoundingClientRect();
+      overlay.css({ left, top, width, height, display: "flex" });
+    })
+    .on("dragleave.wikitableWizardDrop", function (e) {
+      if (!this.contains(e.originalEvent.relatedTarget)) overlay.hide();
+    })
+    .on("drop.wikitableWizardDrop", function (e) {
+      overlay.hide();
+      if (!hasFile(e)) return;
+      e.preventDefault();
+      const file = e.originalEvent.dataTransfer.files[0];
+      if (file) handleFile(file);
+    });
+}
+
+function alignColumn(columnIndex, align) {
+  $("#wikitableWizardTable tbody tr").each(function (rowIndex) {
+    const cell = $(this).children().eq(columnIndex);
+    if (!cell.length || isMergedPlaceholder(cell)) return;
+    // Left is how cells are anyway, except in headers and where the row or the table says otherwise
+    const isHeader =
+      cell.attr("data-header") === "true" || (rowIndex === 0 && $("#wikitableWizardHeaderRow").prop("checked"));
+    const isAligned = [getCurrentRowAttributes($(this)), tableExtras.attributes].some(
+      (attributes) => getTextStyles(attributes)["text-align"]
+    );
+    const isWritten = align !== "left" || isHeader || isAligned;
+    cell.attr("data-cell-attributes", setAlignment(cell.attr("data-cell-attributes") || "", isWritten ? align : ""));
+  });
+  showExistingStyles();
+}
+
+// Gives one cell its own background or text color ("" takes it away)
+function setCellColor(cell, isText, color) {
+  const attributes = cell.attr("data-cell-attributes") || "";
+  cell.attr("data-cell-attributes", isText ? setTextColor(attributes, color) : setBackground(attributes, color));
+  showExistingStyles();
 }
 
 function swapColumns(oldIndex, newIndex) {
@@ -1905,11 +1975,11 @@ function swapColumns(oldIndex, newIndex) {
     newIndex = numCols - 2;
   }
 
-  let draggedTH = $("th").eq(oldIndex).detach();
+  let draggedTH = $("#wikitableWizardTable thead th").eq(oldIndex).detach();
   if (addAfter) {
-    $("th").eq(newIndex).after(draggedTH);
+    $("#wikitableWizardTable thead th").eq(newIndex).after(draggedTH);
   } else {
-    $("th").eq(newIndex).before(draggedTH);
+    $("#wikitableWizardTable thead th").eq(newIndex).before(draggedTH);
   }
 
   // Swap the data columns
@@ -1925,7 +1995,19 @@ function swapColumns(oldIndex, newIndex) {
 }
 
 function setupSorting() {
-  if (tableHasMergedCells()) {
+  const isLocked = tableHasMergedCells();
+  const getTitle = (what) =>
+    isLocked
+      ? "Unmerge cells to move rows and columns"
+      : `Drag to move this ${what}, or click here and use the arrow keys`;
+  $("#wikitableWizardTable").toggleClass("wtw-locked", isLocked);
+  $("#wikitableWizardTable .handle").attr({ title: getTitle("row"), "aria-label": "Move row", tabindex: isLocked ? null : 0 });
+  $("#wikitableWizardTable thead th:not(.wikitableWizardUI)").attr({
+    title: getTitle("column"),
+    tabindex: isLocked ? null : 0,
+  });
+
+  if (isLocked) {
     return;
   }
 
@@ -1933,24 +2015,21 @@ function setupSorting() {
   $("#wikitableWizardTable tbody").sortable({
     axis: "y", // Limit dragging to vertical axis
     handle: ".handle", // Handle to initiate drag
-    update: function (event, ui) {
-      const newIndex = ui.item.index();
-      const oldIndex = ui.item.data("oldIndex");
-      changeStack.push({
-        type: "rowMove",
-        oldIndex: oldIndex,
-        newIndex: newIndex,
+    helper: function (event, row) {
+      // Out of the table's layout, the cells would shrink
+      row.children().each(function () {
+        $(this).css("width", `${this.getBoundingClientRect().width}px`);
       });
-      // Update Undo button visibility
-      toggleUndoButton();
-
+      return row;
+    },
+    stop: function (event, ui) {
+      ui.item.children().css("width", "");
+      showStyleAdvice(); // (it names rows by number)
+      recordState();
+    },
+    update: function () {
       // Auto-update row numbers after a move
       autoUpdateRowNumbers();
-    },
-    start: function (event, ui) {
-      // Capture the original index before moving
-      const startIndex = ui.item.index();
-      ui.item.data("oldIndex", startIndex);
     },
   });
 
@@ -2028,6 +2107,7 @@ function setupSorting() {
       $("#wikitableWizardTable tr").each(function () {
         $(this).find("td").eq(dragIndex).removeClass("dragging");
       });
+      recordState();
     },
   });
 
@@ -2035,14 +2115,6 @@ function setupSorting() {
     accept: "th",
     drop: function (event, ui) {
       dropIndex = $(this).index();
-
-      changeStack.push({
-        type: "columnMove",
-        oldIndex: dragIndex,
-        newIndex: dropIndex,
-      });
-      // Update Undo button visibility
-      toggleUndoButton();
 
       // Boundary check
       const maxIndex = $("#wikitableWizardTable th").length - 1;
@@ -2053,8 +2125,8 @@ function setupSorting() {
       }
 
       // Reorder th
-      let draggedTH = $("th").eq(dragIndex).detach();
-      $("th").eq(dropIndex).before(draggedTH);
+      let draggedTH = $("#wikitableWizardTable thead th").eq(dragIndex).detach();
+      $("#wikitableWizardTable thead th").eq(dropIndex).before(draggedTH);
 
       // Reorder each td in the column
       $("#wikitableWizardTable tbody tr").each(function () {
@@ -2085,6 +2157,7 @@ function refreshSorting() {
 
   // Re-initialize sorting, dragging, and dropping
   setupSorting();
+  showExistingStyles();
   scheduleMergedCellInputSync();
 }
 
@@ -2135,12 +2208,27 @@ $(document)
     <div class="wikitable-context-submenu" data-submenu-options="merge-down"></div>
   </div>
   <a href="#" class="wikitable-context-option" data-action="unmerge">Unmerge Cell</a>
+  <div class="wikitable-context-submenu-group">
+    <a href="#" class="wikitable-context-option wikitable-context-parent" data-action="align">Align Column</a>
+    <div class="wikitable-context-submenu">
+      <a href="#" class="wikitable-context-option" data-action="align-left">Left</a>
+      <a href="#" class="wikitable-context-option" data-action="align-center">Center</a>
+      <a href="#" class="wikitable-context-option" data-action="align-right">Right</a>
+    </div>
+  </div>
+  <div class="wtw-cell-colors">
+    Cell color
+    <input type="color" class="wtw-cell-bg" list="wikitableWizardBgColors" title="Background color of this cell" aria-label="Background color of this cell">
+    <input type="color" class="wtw-cell-text" list="wikitableWizardTextColors" title="Text color of this cell" aria-label="Text color of this cell">
+    <button type="button" class="wtw-cell-reset" title="Remove this cell's own colors" aria-label="Remove this cell's own colors">&times;</button>
+  </div>
 </div>
     `;
     currentCell = $(this);
     const currentTableCell = currentCell.closest("td");
 
     // Append context menu to body
+    $("#wikitableContextMenu").remove();
     $("body").append(menuHtml);
 
     // Show context menu
@@ -2195,42 +2283,48 @@ $(document)
       unmergeOption.hide();
     }
 
+    const cellColors = $("#wikitableContextMenu .wtw-cell-colors input");
+    const showCellColors = () => {
+      const row = currentTableCell.closest("tr");
+      const attributes = currentTableCell.attr("data-cell-attributes");
+      const textColor = getTextStyles(attributes).color || getTextStyles(getCurrentRowAttributes(row)).color;
+      cellColors.eq(0).val(getBackground(attributes) || row.find(".rowBgColor").val());
+      cellColors.eq(1).val(toHexColor(textColor) || noTextColor);
+    };
+    showCellColors();
+    cellColors.on("input change", function () {
+      const isText = $(this).is(".wtw-cell-text");
+      const row = currentTableCell.closest("tr");
+      // White and black mean no color, unless the row or the table has one for the cell to differ from
+      const isPlain = this.value === (isText ? noTextColor : noBgColor);
+      const isUnderColor = isText
+        ? [getCurrentRowAttributes(row), tableExtras.attributes].some((attributes) => getTextStyles(attributes).color)
+        : row.find(".rowBgColor").val() !== noBgColor || getBackground(tableExtras.attributes);
+      setCellColor(currentTableCell, isText, isPlain && !isUnderColor ? "" : this.value);
+    });
+    $("#wikitableContextMenu .wtw-cell-reset").on("click", function () {
+      setCellColor(currentTableCell, true, "");
+      setCellColor(currentTableCell, false, "");
+      showCellColors();
+    });
+
+    // Keep it all in the window
+    const menuBox = $("#wikitableContextMenu").get(0).getBoundingClientRect();
+    $("#wikitableContextMenu")
+      .css({
+        top: `${e.pageY - Math.max(0, menuBox.bottom - window.innerHeight + 4)}px`,
+        left: `${e.pageX - Math.max(0, menuBox.right - window.innerWidth + 4)}px`,
+      })
+      .toggleClass("wtw-menu-left", menuBox.right + 110 > window.innerWidth);
+
     // Click handlers for context menu options
     $(".wikitable-context-option")
       .off("click")
       .on("click", async function (e) {
         e.preventDefault();
 
-        if ($(this).hasClass("disabled")) {
+        if ($(this).hasClass("disabled") || $(this).data("action") === "align") {
           return;
-        }
-
-        function addTableStateToStack() {
-          const theTable = $("#wikitableWizardTable");
-          const currentTableState = theTable.html();
-
-          // Capture dynamic state
-          let dynamicState = {};
-
-          theTable.find("input").each(function () {
-            const id = $(this).attr("id");
-            if (id) {
-              if ($(this).attr("type") === "checkbox") {
-                dynamicState[id] = $(this).prop("checked");
-              } else {
-                dynamicState[id] = $(this).val();
-              }
-            }
-          });
-
-          changeStack.push({
-            type: "tableState",
-            content: currentTableState,
-            dynamicState: dynamicState,
-          });
-
-          // Update Undo button visibility
-          toggleUndoButton();
         }
 
         function manualCloneStructureAndReset(originalRow) {
@@ -2262,12 +2356,12 @@ $(document)
             }
 
             if ($(this).find("input[type='checkbox']").length > 0) {
-              const newCheckbox = $('<span class="handle">&#8214;</span><input type="checkbox" class="rowBold">');
+              const newCheckbox = $(`${rowHandle}<input type="checkbox" class="rowBold">`);
               newCell.append(newCheckbox);
             }
 
             if ($(this).find("input[type='color']").length > 0) {
-              const newColor = $('<input type="color" class="rowBgColor" value="#ffffff">');
+              const newColor = $(getRowColorInputsHtml());
               newCell.append(newColor);
             }
 
@@ -2278,7 +2372,6 @@ $(document)
         }
 
         function insertRow(row, aboveOrBelow) {
-          addTableStateToStack();
           const newRow = manualCloneStructureAndReset(row);
 
           if (aboveOrBelow === "above") {
@@ -2286,6 +2379,7 @@ $(document)
           } else {
             row.after(newRow);
           }
+          showExistingStyles();
 
           // Auto-update row numbers if they exist
           autoUpdateRowNumbers();
@@ -2329,7 +2423,7 @@ $(document)
             }
 
             if (cell.find("input[type='color']").length > 0) {
-              const newColor = $('<input type="color" class="rowBgColor" value="#ffffff">');
+              const newColor = $(getRowColorInputsHtml());
               newCell.append(newColor);
             }
 
@@ -2340,7 +2434,6 @@ $(document)
         }
 
         function insertColumn(colIndex, leftOrRight) {
-          addTableStateToStack();
           const newColumn = manualCloneColumnAndReset(colIndex);
 
           $("#wikitableWizardTable tbody tr").each(function (rowIndex) {
@@ -2357,12 +2450,13 @@ $(document)
           // Add a new header cell
           const theTableHeadRow = $("#wikitableWizardTable thead tr");
           if (leftOrRight === "left") {
-            theTableHeadRow.find("th").eq(colIndex).before(`<th class="wtw-col-handle">===</th>`);
+            theTableHeadRow.find("th").eq(colIndex).before(columnHandle);
           } else {
-            theTableHeadRow.find("th").eq(colIndex).after(`<th class="wtw-col-handle">===</th>`);
+            theTableHeadRow.find("th").eq(colIndex).after(columnHandle);
           }
           updateHeaderRow();
           setupSorting();
+          showExistingStyles();
         }
 
         const action = $(this).data("action");
@@ -2370,18 +2464,15 @@ $(document)
         if (action === "copy") {
           const cellValue = currentCell.val();
           try {
-            await copyToClipboard(cellValue);
+            await copyToClipboard(fromBoxText(cellValue));
             console.log("Cell value copied successfully");
           } catch (err) {
             console.error("Failed to copy text:", err);
           }
         } else if (action === "paste") {
-          changeStack.push({ type: "paste", content: previousValue, cell: currentCell });
-          toggleUndoButton();
-
           try {
             const text = await readFromClipboard();
-            currentCell.val(text);
+            currentCell.val(toBoxText(text));
           } catch (err) {
             console.error("Failed to read clipboard contents:", err);
           }
@@ -2393,10 +2484,6 @@ $(document)
             $("#wikitableContextMenu").remove();
             return;
           }
-          const rowIndex = row.index();
-          changeStack.push({ type: "row", content: row.clone(), index: rowIndex });
-          // Update Undo button visibility
-          toggleUndoButton();
           row.remove();
 
           // Auto-update row numbers if they exist
@@ -2409,23 +2496,12 @@ $(document)
             $("#wikitableContextMenu").remove();
             return;
           }
-          const deletedColumn = [];
           $("#wikitableWizardTable tbody tr").each(function () {
-            deletedColumn.push($(this).find("td").eq(colIndex).clone());
-            // Update Undo button visibility
-            toggleUndoButton();
             $(this).find("td").eq(colIndex).remove();
           });
           const theTableHead = $("#wikitableWizardTable thead");
           theTableHead.find("th").eq(colIndex).remove();
 
-          theTableHead.find("th").each(function (index) {
-            $(this).text("===");
-          });
-
-          changeStack.push({ type: "column", content: deletedColumn, index: colIndex });
-          // Update Undo button visibility
-          toggleUndoButton();
           updateHeaderRow();
           setupSorting();
         } else if (action === "insert-row-above") {
@@ -2465,33 +2541,27 @@ $(document)
         } else if (action === "merge-down") {
           return;
         } else if (action === "merge-right-count") {
-          addTableStateToStack();
           if (!mergeCellRightByCount(currentCell.closest("td"), selectedMergeCount)) {
-            changeStack.pop();
-            toggleUndoButton();
             showCopyMessage("That cell can't be merged to the right.", 1);
           }
           refreshSorting();
         } else if (action === "merge-down-count") {
-          addTableStateToStack();
           if (!mergeCellDownByCount(currentCell.closest("td"), selectedMergeCount)) {
-            changeStack.pop();
-            toggleUndoButton();
             showCopyMessage("That cell can't be merged downward.", 1);
           }
           refreshSorting();
         } else if (action === "unmerge") {
-          addTableStateToStack();
           if (!unmergeCell(currentCell.closest("td"))) {
-            changeStack.pop();
-            toggleUndoButton();
             showCopyMessage("That cell is not merged.", 1);
           }
           refreshSorting();
+        } else if (action.startsWith("align-")) {
+          alignColumn(currentCell.closest("td").index(), action.replace("align-", ""));
         }
 
         // Close context menu
         $("#wikitableContextMenu").remove();
+        recordState(); // (Paste has to wait for the clipboard)
       });
   });
 
@@ -2507,7 +2577,7 @@ function updateHeaderRow() {
   const theTableHeadTH = theTableHeadRow.find("th");
   theTableHeadTH.slice(2).remove();
   for (let i = 3; i <= columnCount + 2; i++) {
-    theTableHeadRow.append(`<th class="wtw-col-handle">===</th>`);
+    theTableHeadRow.append(columnHandle);
   }
 
   // Sort the headers
@@ -2527,10 +2597,140 @@ function updateHeaderRow() {
   }
 }
 
-function updateRowColor(el) {
-  const pickedColor = el.val();
-  const row = el.closest("tr");
-  row.find("td:not(:first-child):not(:nth-child(2)) input[type=text]").css("background-color", pickedColor);
+// A row's attributes as they'll be written: as they were, unless a different color was picked.
+function getCurrentRowAttributes(row) {
+  let attributes = row.attr("data-row-attributes") || "";
+  const bgColor = row.find(".rowBgColor").val() || noBgColor;
+  if (bgColor !== (row.attr("data-row-bg") || noBgColor)) {
+    attributes = setBackground(attributes, bgColor === noBgColor ? "" : bgColor);
+  }
+  const textColor = row.find(".rowTextColor").val() || noTextColor;
+  if (textColor !== (row.attr("data-row-text") || noTextColor)) {
+    // Black is no color of the row's own, but it has to be written when the whole table has another color
+    const needsColor = textColor !== noTextColor || getTextStyles(tableExtras.attributes).color;
+    attributes = setTextColor(attributes, needsColor ? textColor : "");
+  }
+  return attributes;
+}
+
+function getCellsWithTextColor(row) {
+  return row.children("[data-cell-attributes]").filter(function () {
+    return Boolean(getTextStyles($(this).attr("data-cell-attributes")).color);
+  });
+}
+
+// Makes a row's text black again: takes away its own color, and any that its cells have
+function removeTextColor(row) {
+  const input = row.find(".rowTextColor");
+  const cells = getCellsWithTextColor(row);
+  input.val(noTextColor);
+  cells.each(function () {
+    $(this).attr("data-cell-attributes", setTextColor($(this).attr("data-cell-attributes"), ""));
+  });
+  showExistingStyles();
+  input.trigger("focus"); // (the button has just been hidden)
+}
+
+// Shows the table's styling in the grid: the table's, then the row's, then the cell's on top.
+// A cell's own background covers the row's, as it does on the profile.
+function showExistingStyles() {
+  const setStyles = (input, styles) =>
+    Object.entries(styles).forEach(([name, value]) => input.style.setProperty(name, value));
+  const tableStyles = getTextStyles(tableExtras.attributes);
+
+  $("#wikitableWizardTable tbody tr").each(function () {
+    const row = $(this);
+    const rowStyles = getTextStyles(getCurrentRowAttributes(row));
+    const rowColor = row.find(".rowBgColor").val() || noBgColor;
+    const hasTextColor = row.find(".rowTextColor").val() !== noTextColor || getCellsWithTextColor(row).length > 0;
+    row.find(".rowTextReset").toggleClass("wtw-shown", hasTextColor);
+    row.find("td > input[type=text]").each(function () {
+      const cellAttributes = $(this).parent().attr("data-cell-attributes");
+      const styles = { ...tableStyles, ...rowStyles, ...getTextStyles(cellAttributes) };
+      const background = getBackground(cellAttributes) || rowColor;
+      this.style.removeProperty("color");
+      this.style.removeProperty("text-align");
+      setStyles(this, styles);
+      this.style.setProperty("background-color", background);
+      // Dark mode's own colors would hide the ones chosen here. (A text color too dark for it gets a white box.)
+      const textColor = toHexColor(styles.color);
+      const isColored = background !== noBgColor;
+      const isHidden = !isColored && textColor && contrastRatio(textColor, darkModeBgColor) < 4.5;
+      if (isColored || isHidden) this.style.setProperty("background-color", background, "important");
+      if (styles.color) this.style.setProperty("color", styles.color, "important");
+      $(this).toggleClass("wtw-on-color", isColored && !styles.color);
+    });
+  });
+
+  const caption = $("#wikitableWizardCaption").removeAttr("style").get(0);
+  if (caption) setStyles(caption, getTextStyles(tableExtras.captionAttributes));
+  showStyleAdvice();
+}
+
+// The rows (counting from 1) with text that's hard to read on its background: under 4.5 to 1, WCAG's minimum.
+function findHardToReadRows() {
+  const tableColor = getTextStyles(tableExtras.attributes).color;
+  const rows = [];
+  $("#wikitableWizardTable tbody tr").each(function (index) {
+    const row = $(this);
+    const rowColor = getTextStyles(getCurrentRowAttributes(row)).color;
+    const rowBackground = row.find(".rowBgColor").val() || noBgColor;
+    const isHard = row
+      .find("td > input[type=text]")
+      .get()
+      .some((input) => {
+        const cellAttributes = $(input).parent().attr("data-cell-attributes");
+        const textColor = toHexColor(getTextStyles(cellAttributes).color || rowColor || tableColor || noTextColor);
+        return textColor && contrastRatio(textColor, getBackground(cellAttributes) || rowBackground) < 4.5;
+      });
+    if (isHard) rows.push(index + 1);
+  });
+  return rows;
+}
+
+// Advice under the grid, only when it applies: WikiTree's guidance on inline styling, color and readability.
+function showStyleAdvice() {
+  const rows = $("#wikitableWizardTable tbody tr").get().map((row) => getCurrentRowAttributes($(row)));
+  const cells = $("#wikitableWizardTable td[data-cell-attributes]")
+    .get()
+    .map((cell) => $(cell).attr("data-cell-attributes"));
+  const styled = [tableExtras.attributes, tableExtras.captionAttributes, ...rows, ...cells].filter((attributes) =>
+    getAttribute(attributes, "style")
+  );
+  const advice = [];
+
+  if (styled.length) {
+    const rules = `<a href="https://${mainDomain}/wiki/Help:HTML_and_Inline_CSS" target="_blank">WikiTree's guidance</a>`;
+    if (isProfileEdit || isProfileAddRelative) {
+      advice.push(
+        `This table uses inline styling. ${rules} strongly recommends against that on Open profiles, and other members may remove it. There's more freedom on Private profiles and free-space pages.`
+      );
+    } else if (isSpaceEdit) {
+      advice.push(
+        `This table uses inline styling. ${rules} allows more freedom on free-space pages, but it's still non-standard, and not everyone will like it.`
+      );
+    } else {
+      advice.push(`This table uses inline styling, which ${rules} doesn't recommend.`);
+    }
+  }
+  if (styled.some((attributes) => getTextStyles(attributes).color)) {
+    advice.push(
+      "Some readers can't tell certain colors apart, so don't rely on color alone to show what something means. Say it in words too."
+    );
+  }
+  const hardRows = findHardToReadRows();
+  if (hardRows.length) {
+    advice.push(
+      `The text in row${hardRows.length > 1 ? "s" : ""} ${hardRows.join(
+        ", "
+      )} may be hard to read. Try a darker text color or a lighter background, or the other way round.`
+    );
+  }
+
+  // (rewritten only when it changes, so screen readers don't repeat it)
+  const html = advice.length ? `<ul>${advice.map((item) => `<li>${item}</li>`).join("")}</ul>` : "";
+  const panel = $("#wikitableWizardAdvice");
+  if (panel.data("advice") !== html) panel.data("advice", html).html(html).toggle(Boolean(html));
 }
 
 function updateRowBold(el) {
@@ -2539,6 +2739,7 @@ function updateRowBold(el) {
   row
     .find("td:not(:first-child):not(:nth-child(2)) input[type=text]")
     .css("font-weight", isChecked ? "bold" : "normal");
+  if (!isChecked) showExistingStyles();
 }
 
 // Identify an existing row-number column (returns the column index or -1)
@@ -2628,10 +2829,6 @@ function removeRowNumbers() {
 
   if (rows.length === 0 || numberColIndex === -1) return;
 
-  // Save current table state for undo
-  const currentTableState = theTable.html();
-  changeStack.push({ type: "tableState", content: currentTableState });
-  toggleUndoButton();
 
   // Remove header cell and column cells
   $("#wikitableWizardTable thead tr th").eq(numberColIndex).remove();
@@ -2641,6 +2838,7 @@ function removeRowNumbers() {
 
   updateHeaderRow();
   setupSorting();
+  showExistingStyles();
   updateRowNumberButtonLabel();
 }
 
@@ -2656,10 +2854,6 @@ function addOrUpdateRowNumbers() {
     rows.first().hasClass("useHeaderRow") ||
     rows.first().hasClass("headerRow");
 
-  // Save current table state for undo
-  const currentTableState = theTable.html();
-  changeStack.push({ type: "tableState", content: currentTableState });
-  toggleUndoButton();
 
   const numberColIndex = findRowNumberColumnIndex();
 
@@ -2717,6 +2911,7 @@ function addOrUpdateRowNumbers() {
   }
 
   styleRowNumberHeader();
+  showExistingStyles();
   updateRowNumberButtonLabel();
 }
 
@@ -2759,16 +2954,13 @@ export function createWikitableWizard() {
     createwikitableWizardModal();
   } else {
     theModal.toggle();
-    if (theModal.css("display") === "block") {
-      scrollToElement();
-    }
   }
 
   // Close context menu on outside click
   $(document)
     .off("click.wikitable")
     .on("click.wikitable", function (e) {
-      if (!$(e.target).hasClass("wikitable-context-option")) {
+      if (!$(e.target).closest(".wikitable-context-option, .wtw-cell-colors").length) {
         $("#wikitableContextMenu").remove();
       }
     });
@@ -2804,7 +2996,7 @@ function normalizeSelectionText(text) {
 }
 
 function findUniqueWikitableMatch(currentBio, selectedText) {
-  const tableBlocks = currentBio.match(/\{\|[\s\S]*?\n\|\}/g) || [];
+  const tableBlocks = findTables(currentBio);
   if (!tableBlocks.length) {
     return null;
   }
@@ -2860,12 +3052,14 @@ function selectToLaunchWikiTableWizard() {
         anchorNode.closest("#wpTextbox1, .CodeMirror").length > 0 || anchorNode.children("#wpTextbox1").length;
       if (isInsideTargetElement) {
         clearTimeout(selectionTimeout);
-        selectionTimeout = setTimeout(function () {
+        selectionTimeout = setTimeout(async function () {
           const selection = window.getSelection();
           const selectedText = selection ? (selection.toString() + " ").trim() : "";
 
           if (selectedText.length > 0) {
-            const currentBio = $("#wpTextbox1").val();
+            // (with the Enhanced Editor on, the box has the text as it was before)
+            const editor = enhancedEditorOn() ? await readEnhancedEditor().catch(() => null) : null;
+            const currentBio = editor ? editor.text : $("#wpTextbox1").val();
             const escapedSelectedText = selectedText.replace(/[-\/\\^$*+?.()|[\]{}]/g, "\\$&");
             const tableMatch = findUniqueWikitableMatch(currentBio, selectedText);
 
@@ -2886,20 +3080,12 @@ function selectToLaunchWikiTableWizard() {
               listMatch = findAListMatch(escapedSelectedText, allLists);
             }
 
-            let uniqueMatch = false;
-
-            if (tableMatch) {
-              uniqueMatch = true;
-              window.selectedTable = tableMatch;
-            } else if (listMatch) {
-              uniqueMatch = true;
-              window.selectedTable = listMatch;
-            }
-
-            if (uniqueMatch) {
+            const selectedTable = tableMatch || listMatch;
+            if (selectedTable) {
               const btn = document.createElement("button");
               btn.innerHTML = "Wikitable Wizard";
-              btn.classList.add("small");
+              btn.type = "button";
+              btn.className = "btn btn-secondary btn-sm";
               btn.style.position = "fixed";
               btn.style.left = parseInt(mouseX + 50) + "px";
               btn.style.top = mouseY + "px";
@@ -2908,10 +3094,13 @@ function selectToLaunchWikiTableWizard() {
 
               btn.addEventListener("click", async function () {
                 try {
-                  await copyToClipboard(window.selectedTable); // background-safe copy
+                  // (only now: until then, Save Changes is for the table that's in the popup)
+                  window.selectedTable = selectedTable;
+                  await copyToClipboard(selectedTable); // background-safe copy
 
                   if ($("#wikitableWizardModal").length) {
                     $("#wikitableWizardModal").show();
+                    updateMainButtons();
                     $("#wikitableWizardPaste").trigger("click");
                   } else {
                     createWikitableWizard();

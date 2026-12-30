@@ -1,16 +1,109 @@
 #wikitableWizardModal {
-  position: absolute; /* Absolute positioning */
+  position: fixed;
+  top: 4em;
+  left: 0;
+  right: 0;
   z-index: 10000; /* High z-index to appear on top */
-  min-width: 30em;
-  max-height: 80%; /* Adjust as needed */
-  padding: 20px;
+  width: max-content; /* as wide as its table: the other parts are kept from widening it, below */
+  min-width: min(46em, calc(100vw - 2em));
+  max-width: calc(100vw - 2em);
+  max-height: calc(100vh - 6em);
+  margin: 0 auto;
+  padding: 0;
   border: 1px solid #888;
   background-color: #fefefe;
   overflow: auto;
-  border-radius: 1em;
-  box-shadow: 0 0 10px rgba(0, 0, 0, 0.5);
+  border-radius: 0.6em;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
   box-sizing: border-box;
   display: none; /* Initially hidden */
+}
+
+#wikitableWizardModal .wtw-title-bar {
+  position: sticky;
+  top: 0;
+  left: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  padding: 0.4em 0.6em 0.4em 1em;
+  border-bottom: 1px solid #cfd6c8;
+  background-color: #eaeee4;
+  cursor: grab;
+}
+body.wtw-grabbing * {
+  cursor: grabbing !important;
+}
+
+#wikitableWizardModal .wtw-title-bar h2 {
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: #222;
+  font-size: 1.2em;
+  line-height: 1.4;
+  text-align: left;
+}
+
+#wikitableWizardModal .wtw-title-button {
+  width: 1.6em;
+  height: 1.6em;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #444;
+  font-size: 1.1em;
+  font-weight: bold;
+  line-height: 1.6em;
+  text-align: center;
+  cursor: pointer;
+}
+
+#wikitableWizardModal .wikitable-wizard-close,
+#wikitableWizardModal .wtw-help-close {
+  font-size: 1.4em;
+}
+
+#wikitableWizardModal .wtw-title-button:hover,
+#wikitableWizardModal .wtw-title-button:focus-visible {
+  background-color: #d3dbca;
+  color: #000;
+}
+
+#wikitableWizardModal .wtw-body {
+  padding: 0.8em 1em 1em;
+}
+
+/* These wrap to the popup's width instead of widening it */
+#wikitableWizardModal .wtw-tools,
+#wikitableWizardModal .wtw-options,
+#wikitableWizardModal #wikitableWizardAdvice,
+#wikitableWizardModal #wikitableWizardWarning,
+#wikitableWizardModal #wikitableWizardHelp {
+  box-sizing: border-box;
+  width: 0;
+  min-width: 100%;
+}
+
+#wikitableWizardModal .wtw-tools,
+#wikitableWizardModal .wtw-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4em;
+}
+
+#wikitableWizardModal .wtw-tools .btn {
+  margin: 0;
+}
+
+#wikitableWizardModal .wtw-options {
+  gap: 0.3em 1.2em;
+  margin-top: 0.7em;
 }
 
 #wikitableWizardModal label.boldLabel {
@@ -28,8 +121,16 @@
   text-align: center;
 }
 
+#wikitableWizardModal .wtw-tips {
+  flex-basis: 100%; /* a line of its own */
+}
+
 #wikitableWizardModal fieldset#classes {
-  display: inline-block;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3em 1.2em;
+  border: 0;
   margin: 0;
   padding: 0;
 }
@@ -41,32 +142,8 @@
 #wikitableWizardModal input[type="number"] {
   width: 3em;
 }
-#wikitableWizardModal h2 {
-  cursor: move;
-  margin-bottom: 0.3em;
-  text-align: center;
-}
-
-#wikitableWizardModal label {
-  display: inline-block;
-  margin: 0.2em 1em;
-}
-
-.wikitable-wizard-close {
-  color: #aaa;
-  position: absolute;
-  top: 0.5em;
-  right: 1em;
-  font-size: 1em;
-  font-weight: bold;
-  cursor: pointer;
-}
-
-.wikitable-wizard-close:hover,
-.wikitable-wizard-close:focus {
-  color: #000;
-  text-decoration: none;
-  cursor: pointer;
+#wikitableWizardModal .wtw-options label {
+  margin: 0;
 }
 
 #wikitableWizardTable input[type="text"] {
@@ -76,22 +153,79 @@
 }
 
 #wikitableWizardTable {
-  margin: 1em 0;
+  position: relative; /* so a dragged column is placed from the table, as its columns are measured */
+  margin: 0.8em 0;
 }
 #wikitableWizardTable tr {
   white-space: nowrap;
 }
-#wikitableWizardTable span.handle {
-  cursor: move;
-  font-weight: bold;
-  font-size: 1.3em;
-  position: absolute;
-  margin-left: -0.5em;
-  margin-top: -0.2em;
-}
 
-#wikitableWizardTable th:not(.wikitableWizardUI) {
-  cursor: move;
+/* Handles: a grip of dots on a grey tab */
+#wikitableWizardModal #wikitableWizardTable .handle::before,
+#wikitableWizardModal #wikitableWizardTable th.wtw-col-handle:not(.wtw-number-header)::before {
+  content: "";
+  display: block;
+  width: 12px;
+  height: 18px;
+  margin: 2px auto;
+  background: radial-gradient(circle, #555 1.3px, transparent 1.7px) center / 6px 6px;
+}
+#wikitableWizardModal #wikitableWizardTable th.wtw-col-handle:not(.wtw-number-header)::before {
+  width: 30px;
+  height: 12px;
+  margin: 1px auto;
+}
+#wikitableWizardModal #wikitableWizardTable .handle,
+#wikitableWizardModal #wikitableWizardTable th.wtw-col-handle {
+  background-color: #e4e7e0;
+  background-clip: padding-box;
+  border-radius: 6px;
+  cursor: grab;
+}
+#wikitableWizardModal #wikitableWizardTable .handle {
+  display: inline-block;
+  box-sizing: border-box;
+  width: 14px;
+  height: 24px;
+  margin: 0 6px 0 0;
+  vertical-align: middle;
+}
+#wikitableWizardModal #wikitableWizardTable th.wtw-col-handle {
+  height: 16px;
+  padding: 0;
+  border: 2px solid transparent;
+}
+#wikitableWizardModal #wikitableWizardTable .handle:hover,
+#wikitableWizardModal #wikitableWizardTable th.wtw-col-handle:hover {
+  background-color: #c5d3b4;
+}
+#wikitableWizardModal #wikitableWizardTable th.wtw-number-header {
+  cursor: grab;
+}
+#wikitableWizardModal #wikitableWizardTable.wtw-locked .handle,
+#wikitableWizardModal #wikitableWizardTable.wtw-locked thead th:not(.wikitableWizardUI) {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+#wikitableWizardModal #wikitableWizardTable th.wikitableWizardUI {
+  padding: 0 0.4em;
+  text-align: center;
+}
+#wikitableWizardModal #wikitableWizardTable tbody td {
+  vertical-align: middle;
+}
+#wikitableWizardModal #wikitableWizardTable .rowBoldCell input,
+#wikitableWizardModal #wikitableWizardTable .rowColorsCell input {
+  margin: 0;
+  vertical-align: middle;
+}
+#wikitableWizardModal #wikitableWizardTable caption {
+  caption-side: top;
+  padding: 0 0 0.6em;
+  color: inherit;
+  font-family: inherit;
+  font-size: 1em;
+  text-align: left;
 }
 
 #wikitableWizardWikitable {
@@ -176,12 +310,51 @@
   color: #bbb;
 }
 
-#wikitableWizardModal input.rowBgColor {
+#wikitableWizardModal input.rowBgColor,
+#wikitableWizardModal input.rowTextColor {
+  appearance: auto; /* (Chrome draws one with a palette as a menu, otherwise) */
   width: 2em;
+  height: 27px;
 }
 
-#wikitableWizardModal #wikitableWizardTable thead th.wtw-col-handle {
+/* (hidden rather than left out, so that the boxes stay in line) */
+#wikitableWizardModal #wikitableWizardTable .rowTextReset {
+  visibility: hidden;
+  width: 20px;
+  height: 20px;
+  margin: 0 0 0 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #444;
+  font-size: 18px;
+  font-weight: bold;
+  line-height: 20px;
   text-align: center;
+  vertical-align: middle;
+  cursor: pointer;
+}
+#wikitableWizardModal #wikitableWizardTable .rowTextReset.wtw-shown {
+  visibility: visible;
+}
+#wikitableWizardModal #wikitableWizardTable .rowTextReset:hover,
+#wikitableWizardModal #wikitableWizardTable .rowTextReset:focus-visible {
+  background-color: #d3dbca;
+  color: #000;
+}
+
+#wikitableWizardModal #wikitableWizardAdvice {
+  margin: 0 0 1em;
+  padding: 0.5em 1em;
+  border-left: 4px solid #b26a00;
+  background-color: #fff8e6;
+  color: #000;
+}
+
+#wikitableWizardModal #wikitableWizardAdvice ul {
+  margin: 0;
+  padding-left: 1em;
 }
 
 #wikitableWizardModal #wikitableWizardTable th.wtw-number-header {
@@ -225,12 +398,8 @@ a.wikitable-context-option:active {
   background-color: #ccc;
 }
 
-#wikitableWizardUndo {
-  display: none;
-}
-
 #wikitableWizardModal #wikitableWizardHelp {
-  margin: 1em;
+  margin: 0 0 1em;
   padding: 1em;
   border: 1px solid #ccc;
   border-radius: 1em;
@@ -245,43 +414,10 @@ a.wikitable-context-option:active {
   padding: 0;
 }
 
-#wikitableWizardModal #wikitableWizardHelpButton {
+#wikitableWizardModal #wikitableWizardHelp .wtw-help-close {
   position: absolute;
-  top: 1em;
-  left: 1em;
-  cursor: pointer;
-}
-#wikitableWizardModal #wikitableWizardHelpButton img {
-  opacity: 0.5;
-  transition: opacity 0.3s ease; /* Optional: for smooth transition */
-}
-#wikitableWizardModal #wikitableWizardHelpButton img:hover {
-  opacity: 1;
-}
-#wikitableWizardModal #wikitableWizardHelpButton img:active {
-  opacity: 1;
-  box-shadow: inset 0 3px 5px rgba(0, 0, 0, 0.2);
-}
-
-#wikitableWizardHelp x {
-  position: absolute;
-  top: 0.5em;
-  right: 0.5em;
-  cursor: pointer;
-  color: #aaa;
-  font-weight: bold;
-  font-size: 1em;
-  background-color: #ffffff;
-  border-radius: 50%;
-  width: 1.5em;
-  text-align: center;
-}
-#wikitableWizardHelp x:hover {
-  color: #000;
-}
-#wikitableWizardHelp x:active {
-  background-color: #ccc;
-  box-shadow: inset 0 3px 5px rgba(0, 0, 0, 0.2);
+  top: 0.3em;
+  right: 0.4em;
 }
 
 #wikitableWizardGenerateAndReplaceTable {
@@ -296,15 +432,187 @@ a.wikitable-context-option:active {
   visibility: hidden;
 }
 
-#wikitableWizardFileDropZone {
-  border: 2px dashed #ccc;
-  border-radius: 0.5em;
-  padding: 0.2em;
+#wikitableWizardDropHere {
+  position: fixed; /* over the popup, which may be scrolled */
+  z-index: 20;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  border: 4px dashed #25422d;
+  border-radius: 0.6em;
+  background-color: rgba(225, 240, 180, 0.88);
+  pointer-events: none;
 }
-#wikitableWizardFileDropZone.dragover {
-  background-color: darkseagreen;
+#wikitableWizardDropHere span {
+  color: #25422d;
+  font-size: 1.8em;
+  font-weight: bold;
 }
-#wikitableWizardFileDropZone:hover {
-  cursor: default;
-  background-color: darkolivegreen;
+
+#wikitableWizardModal #wikitableWizardWarning {
+  margin: 1em 0 0;
+  padding: 0.5em 1em;
+  border-left: 4px solid #b3261e;
+  background-color: #fdecea;
+  color: #000;
+}
+#wikitableWizardModal #wikitableWizardWarning strong {
+  color: #000;
+}
+#wikitableWizardModal #wikitableWizardWarning ul {
+  margin: 0.3em 0 0;
+  padding-left: 1.2em;
+}
+
+/* Sorting */
+#wikitableWizardModal #wikitableWizardTable th.wtw-col-handle {
+  position: relative;
+  min-width: 60px;
+}
+#wikitableWizardModal #wikitableWizardTable .wtw-sort {
+  position: absolute;
+  top: 0;
+  right: 2px;
+  bottom: 0;
+  width: 20px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #444;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+#wikitableWizardModal #wikitableWizardTable .wtw-sort:hover,
+#wikitableWizardModal #wikitableWizardTable .wtw-sort:focus-visible {
+  background-color: #fff;
+  color: #000;
+}
+#wikitableWizardModal #wikitableWizardTable.wtw-locked .wtw-sort {
+  visibility: hidden;
+}
+#wikitableWizardModal #wikitableWizardTable .handle:focus-visible,
+#wikitableWizardModal #wikitableWizardTable th.wtw-col-handle:focus {
+  outline: 2px solid #25422d;
+  outline-offset: 0;
+}
+
+#wikitableWizardModal td[data-header] input[type="text"] {
+  font-weight: bold;
+  text-align: center;
+}
+
+/* A cell with a lot in it, while it's being typed in */
+#wikitableWizardModal #wikitableWizardTable input.wtw-grown {
+  position: relative;
+  z-index: 4;
+  max-width: none;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+}
+
+#wikitableWizardModal #wikitableWizardPreview {
+  box-sizing: border-box;
+  width: 0;
+  min-width: 100%;
+  max-height: 60vh;
+  margin-top: 1em;
+  padding: 0.5em 1em 1em;
+  border: 1px solid #ccc;
+  border-radius: 0.4em;
+  overflow: auto;
+}
+#wikitableWizardModal #wikitableWizardPreview > p {
+  margin: 0 0 0.5em;
+  font-size: 0.9em;
+}
+
+/* (as WikiTree's pages show tables; the edit page's own styles differ) */
+#wikitableWizardModal #wikitableWizardPreview > div {
+  display: flow-root;
+}
+#wikitableWizardModal #wikitableWizardPreview table {
+  border-collapse: collapse;
+}
+#wikitableWizardModal #wikitableWizardPreview table:not([cellpadding]) :is(th, td) {
+  padding: 4px;
+}
+#wikitableWizardModal #wikitableWizardPreview table[border]:not([border="0"]),
+#wikitableWizardModal #wikitableWizardPreview table[border]:not([border="0"]) :is(th, td) {
+  border: 1px solid #000;
+}
+
+#wikitableWizardStatus {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+#wikitableContextMenu .wtw-cell-colors {
+  display: flex;
+  align-items: center;
+  gap: 0.3em;
+  padding: 0.3em 0.5em;
+  border-top: 1px solid #ccc;
+  color: #000;
+}
+#wikitableContextMenu .wtw-cell-colors input {
+  appearance: auto;
+  width: 2em;
+  height: 27px;
+  margin: 0;
+}
+#wikitableContextMenu .wtw-cell-reset {
+  margin: 0;
+  padding: 0 0.3em;
+  border: 0;
+  background: transparent;
+  color: #444;
+  font-size: 18px;
+  font-weight: bold;
+  cursor: pointer;
+}
+#wikitableContextMenu.wtw-menu-left .wikitable-context-submenu {
+  right: 100%;
+  left: auto;
+}
+
+body.darkMode #wikitableWizardModal #wikitableWizardTable input.wtw-on-color {
+  color: #000 !important;
+}
+/* The preview is of the page as most people see it, so it's light in dark mode too */
+body.darkMode #wikitableWizardModal #wikitableWizardPreview > div {
+  padding: 0.5em;
+  background-color: #fff !important;
+  color: #000 !important;
+}
+body.darkMode #wikitableWizardModal #wikitableWizardPreview > div :is(table, caption, tbody, tr, th, td, li, b, i) {
+  background-color: transparent !important;
+  color: inherit !important;
+}
+body.darkMode #wikitableWizardModal #wikitableWizardPreview > div a {
+  color: #0645ad !important;
+}
+body.darkMode #wikitableContextMenu .wtw-cell-reset {
+  color: #eee;
+}
+body.darkMode #wikitableContextMenu .wtw-cell-reset,
+body.darkMode #wikitableWizardModal #wikitableWizardTable .wtw-sort {
+  border: 0 !important;
+}
+
+body.darkMode #wikitableWizardModal .wtw-title-button:not(:hover, :focus-visible),
+body.darkMode #wikitableWizardModal #wikitableWizardTable .rowTextReset:not(:hover, :focus-visible) {
+  color: #eee;
+}
+body.darkMode #wikitableWizardModal .wtw-title-button,
+body.darkMode #wikitableWizardModal #wikitableWizardTable .rowTextReset {
+  border: 0 !important; /* dark mode outlines every button */
+}
+body.darkMode #wikitableWizardModal #wikitableWizardTable .handle::before {
+  background-image: radial-gradient(circle, #ddd 1.3px, transparent 1.7px);
 }
