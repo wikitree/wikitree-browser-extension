@@ -85,9 +85,18 @@ export function itemName(node, number) {
 
 const specOf = (decorations, name) => decorations.map((decoration) => decoration.spec[name]).find((value) => value !== undefined);
 
+/** The side of a photo that the text stops going beside here: "left", "right", "both", or "" when it goes on. */
+export function clearedSide(raw) {
+  if (/^\{\{\s*clear\s*\}\}$/i.test(raw)) return "both";
+  const side = raw.match(/^<(?:br|div|p)\b[^>]*?\bclear\s*[=:]\s*["']?\s*(left|right|both|all)\b/i)?.[1].toLowerCase() || "";
+  return side === "all" ? "both" : side;
+}
+
 function drawInline(dom, node, decorations) {
   const { kind, raw } = node.attrs;
-  dom.className = `wbe-ve-inline wbe-ve-inline-${kind} ${specOf(decorations, "found") || ""}`.trim();
+  const cleared = clearedSide(raw);
+  dom.className = `wbe-ve-inline wbe-ve-inline-${kind} ${cleared && "wbe-ve-clear"} ${specOf(decorations, "found") || ""}`.trim();
+  dom.style.clear = cleared;
   dom.removeAttribute("title");
   const chip = (text, title) => {
     dom.classList.add("wbe-ve-chip");
@@ -169,9 +178,13 @@ function drawSource(content) {
 export const drawNotes = (notes) =>
   notes.length ? el("div", { class: "wbe-ve-auto-bio-notes" }, el("strong", {}, "Notes"), el("ul", {}, notes.map((note) => el("li", {}, note)))) : null;
 
-/** A picture from WikiTree: the small version, or the picture itself, or some words when neither can be shown. */
-export function drawPicture(file, words = "The picture can't be shown here.") {
+/**
+ * A picture from WikiTree: the small version, or the picture itself, or some words when neither can be shown.
+ * The small version is 300 pixels wide, so isLarge tries the picture itself first.
+ */
+export function drawPicture(file, words = "The picture can't be shown here.", isLarge = false) {
   const addresses = photoAddresses(file, mainDomain);
+  if (isLarge) addresses.reverse();
   const place = el("span", { class: "wbe-ve-photo-picture" });
   const next = () => {
     const src = addresses.shift();
@@ -182,16 +195,19 @@ export function drawPicture(file, words = "The picture can't be shown here.") {
   return place;
 }
 
-const PHOTO_WIDTHS = { s: 100, m: 200, l: 300 };
+// The square that WikiTree fits each size in. A width in pixels has no limit to its height.
+const PHOTO_BOXES = { s: 75, m: 300, l: 500 };
 const PHOTO_SIZES = { s: "small", m: "medium", l: "large" };
 
 function drawPhoto(dom, { file, side, size, caption }, remove) {
+  const width = PHOTO_BOXES[size] || Number(size) || 300;
   dom.classList.add("wbe-ve-photo");
   dom.dataset.side = side || "none";
   dom.title = "Photo: click to edit";
-  const picture = drawPicture(file, file ? "The picture can't be shown here." : "No picture chosen");
-  picture.style.setProperty("--wbe-ve-photo-width", `${Math.min(PHOTO_WIDTHS[size] || Number(size) || 300, 400)}px`);
-  const about = [file, side && side !== "none" && (side === "center" ? "in the center" : `on the ${side}`), PHOTO_SIZES[size] || (size && `${size} pixels wide`)];
+  const picture = drawPicture(file, file ? "The picture can't be shown here." : "No picture chosen", width > 300);
+  picture.style.setProperty("--wbe-ve-photo-width", `${width}px`);
+  picture.style.setProperty("--wbe-ve-photo-height", PHOTO_BOXES[size] ? `${width}px` : "none");
+  const about = [file, side && (side === "center" ? "in the center" : `on the ${side}`), PHOTO_SIZES[size] || (size && `${size} pixels wide`)];
   dom.replaceChildren(
     picture,
     caption ? el("span", { class: "wbe-ve-photo-caption" }, getInlineText(caption)) : "",
@@ -217,6 +233,7 @@ function moveInSources(event) {
 function drawBlock(dom, node, decorations, actions) {
   const { kind, raw } = node.attrs;
   dom.className = `wbe-ve-block wbe-ve-block-${kind}`;
+  dom.style.clear = kind === "line" ? "both" : clearedSide(raw);
   const remove = el("button", { type: "button", class: "wbe-ve-remove", tabindex: "-1", title: "Remove", "aria-label": "Remove", onclick: actions.remove }, "×");
   const card = (label, title, detail) =>
     dom.replaceChildren(

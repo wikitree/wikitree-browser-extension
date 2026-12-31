@@ -83,7 +83,7 @@ import { readTemplate, writeTemplate } from "./templateText";
 import { createTableBar, wizardTable } from "./tableTools";
 import { createTools } from "./tools";
 import { readRef, writeRef } from "./wikitextScan";
-import { readPhoto } from "./photo";
+import { isPhotoLink, readPhoto } from "./photo";
 import { quoteAt, toggleQuote } from "./quotes";
 import { pairTexts } from "./textRows";
 import "./visual_editor.css";
@@ -667,6 +667,33 @@ function showEditor(original, doc, origins, { hasBioCheck, hasAutoBio, features 
     return undefined;
   }
 
+  /** Where a photo is: "block", "paragraph", or "" for a list, a table and the like. */
+  function photoPlace(editor, pos, node) {
+    if (node.isBlock) return "block";
+    const $pos = editor.state.doc.resolve(pos);
+    return editor === view && $pos.depth === 1 && $pos.parent.type === nodes.paragraph ? "paragraph" : "";
+  }
+
+  /** Puts a photo on its own line above its paragraph. WikiTree would end the paragraph at an {{Image}} inside it. */
+  function movePhotoOut(editor, pos, node, raw) {
+    const { tr, doc } = editor.state;
+    const $pos = doc.resolve(pos);
+    const { parent } = $pos;
+    const end = pos + node.nodeSize;
+    const before = parent.textBetween(0, $pos.parentOffset, "\n", "x");
+    const after = parent.textBetween($pos.parentOffset + node.nodeSize, parent.content.size, "\n", "x");
+    const photo = nodes.wiki_block.create({ kind: "template", raw });
+    if (!(before + after).trim()) tr.replaceWith($pos.before(), $pos.after(), photo);
+    else {
+      // One of the spaces at its sides goes with it
+      if (/^ /.test(after) && (!before || / $/.test(before))) tr.delete(pos, end + 1);
+      else if (!after && / $/.test(before)) tr.delete(pos - 1, end);
+      else tr.delete(pos, end);
+      tr.insert($pos.before(), photo);
+    }
+    editor.dispatch(tr);
+  }
+
   function editItem(editor, pos, node) {
     stopTelling();
     const { kind, raw } = node.attrs;
@@ -683,7 +710,12 @@ function showEditor(original, doc, origins, { hasBioCheck, hasAutoBio, features 
       photoDialog(root, {
         raw,
         owner: photoOwner,
-        onDone: (changed) => (changed === raw ? undefined : replaceItem(editor, pos, node, changed)),
+        place: photoPlace(editor, pos, node),
+        onDone(changed) {
+          if (changed === raw) return undefined;
+          if (!node.isBlock && isPhotoLink(raw) && !isPhotoLink(changed)) return movePhotoOut(editor, pos, node, changed);
+          return replaceItem(editor, pos, node, changed);
+        },
         onRemove,
         onRaw: () => setTimeout(editRaw),
       });

@@ -346,6 +346,8 @@ body.wbe-ve-open {
 }
 
 #wbeVisualEditor .wbe-ve-text {
+  /* (so that a photo beside the last lines stays inside) */
+  display: flow-root;
   min-height: 100%;
   padding: 24px 32px 120px;
   outline: none;
@@ -546,6 +548,8 @@ body.wbe-ve-open {
 }
 
 #wbeVisualEditor .wbe-ve-block {
+  /* (beside a photo on the left or right, not behind it) */
+  display: flow-root;
   position: relative;
   margin: 0 0 6px;
   padding: 6px 36px 6px 12px;
@@ -631,13 +635,44 @@ body.wbe-ve-open {
   border-left-width: 1px;
 }
 
-#wbeVisualEditor .wbe-ve-photo[data-side="right"] {
-  margin-left: auto;
-}
-
 #wbeVisualEditor .wbe-ve-photo[data-side="center"] {
   margin-left: auto;
   margin-right: auto;
+}
+
+/* The text goes beside these, as on the profile. As narrow as the picture, so that the lines there are about as long. */
+#wbeVisualEditor .wbe-ve-photo:is([data-side="left"], [data-side="right"]):not(.wbe-ve-quoted) {
+  width: min-content;
+  min-width: 140px;
+}
+
+#wbeVisualEditor .wbe-ve-photo[data-side="left"]:not(.wbe-ve-quoted) {
+  float: left;
+  margin-right: 18px;
+}
+
+#wbeVisualEditor .wbe-ve-photo[data-side="right"]:not(.wbe-ve-quoted) {
+  float: right;
+  margin-left: 18px;
+}
+
+#wbeVisualEditor .wbe-ve-photo .wbe-ve-block-label {
+  overflow-wrap: anywhere;
+}
+
+/* Bullets, numbers and the line beside a quotation move over with their text, instead of staying behind the photo */
+#wbeVisualEditor .wbe-ve-photo[data-side="left"] ~ .wbe-ve-item,
+#wbeVisualEditor .wbe-ve-photo[data-side="left"] ~ .wbe-ve-quoted:not(.wbe-ve-block) {
+  display: flow-root;
+}
+
+/* <br clear="all"> and the like: the text goes on below the photo */
+#wbeVisualEditor .wbe-ve-inline.wbe-ve-clear {
+  display: block;
+}
+
+#wbeVisualEditor .wbe-ve-inline.wbe-ve-clear:is(.wbe-ve-chip, .wbe-ve-code) {
+  display: table;
 }
 
 #wbeVisualEditor .wbe-ve-photo-picture {
@@ -646,8 +681,8 @@ body.wbe-ve-open {
 
 #wbeVisualEditor .wbe-ve-photo-picture img {
   display: block;
-  max-width: var(--wbe-ve-photo-width, 300px);
-  max-height: 320px;
+  max-width: min(var(--wbe-ve-photo-width, 300px), 60vw);
+  max-height: var(--wbe-ve-photo-height, 320px);
 }
 
 #wbeVisualEditor .wbe-ve-photo-caption {

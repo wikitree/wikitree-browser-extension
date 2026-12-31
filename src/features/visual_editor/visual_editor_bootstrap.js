@@ -46,9 +46,12 @@ function addButton() {
   button.id = "wbeVisualEditorButton";
   button.textContent = "Visual Editor";
   button.title = "Edit the text as it looks on the page, without wikitext";
-  // Like the toolbar's own buttons beside it (see editor_expander.css)
+  // Like the toolbar's own buttons beside it (see editor_expander.css). Its place is fixed as firmly as theirs, so that
+  // no other style for buttons can nudge it out of line.
   button.style.cssText =
-    "box-sizing: border-box; height: 28px; margin: 0 3px 0 1px; padding: 0 8px; vertical-align: middle; cursor: pointer; " +
+    "position: relative !important; top: 0 !important; bottom: auto !important; transform: none !important; " +
+    "box-sizing: border-box !important; height: 28px !important; margin: 0 3px 0 1px !important; padding: 0 8px; " +
+    "vertical-align: middle !important; cursor: pointer; " +
     "font: inherit; font-size: 14px; line-height: 1; letter-spacing: normal; text-transform: none; " +
     "color: #222; background: #eee; border: 1px solid grey; border-radius: 3px; box-shadow: none;";
   button.addEventListener("click", async () => {

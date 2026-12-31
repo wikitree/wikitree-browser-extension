@@ -2,7 +2,10 @@
 Photos in the text: {{Image|file=…}}, which WikiTree recommends, and [[Image:…]]. Both are read as the same few values,
 and only the ones that are changed are written again.
 
-{file, side: "" | "left" | "center" | "right" | "none", size: "" | "s" | "m" | "l" | a width in pixels, caption}
+{file, side: "left" | "center" | "right", or "" for [[Image:…]], size: "" | "s" | "m" | "l" | a width in pixels, caption}
+
+WikiTree puts an {{Image}} with no align in the center, and one with no size is medium, so that's how they're read. It
+leaves [[Image:…]] on the left, whatever side it's given, so one that's given another side is written as {{Image}}.
 */
 import md5 from "crypto-js/md5";
 import { WikiTreeAPI } from "../../core/API/WikiTreeAPI";
@@ -29,6 +32,13 @@ const readLink = (raw) => {
   return { target, options, last };
 };
 
+/** What {{Image}} has other names for. Its link has to be an address. */
+function readExtras(options) {
+  const at = (name) => options.map((option) => option.match(new RegExp(`^\\s*${name}\\s*=([^]*)$`, "i"))?.[1].trim()).filter(Boolean).pop() || "";
+  const link = at("link");
+  return { label: at("alt"), link: !link || /^https?:/i.test(link) ? link : `https://www.wikitree.com/wiki/${link.replace(/ /g, "_")}` };
+}
+
 /** A photo's values, or null when the wikitext isn't a photo that can be edited as one. */
 export function readPhoto(raw) {
   if (onlyConstruct(raw)?.kind === "image") {
@@ -36,7 +46,7 @@ export function readPhoto(raw) {
     const at = (kind) => (options[last[kind]] ?? "").trim();
     return {
       file: target.replace(/^\s*\w+\s*:/, "").trim(),
-      side: at("side").toLowerCase().replace("centre", "center"),
+      side: "",
       size: at("size").match(WIDTH)?.[1] || "",
       caption: at("caption"),
     };
@@ -49,7 +59,7 @@ export function readPhoto(raw) {
   const size = at("size").toLowerCase().replace(/\s*px$/, "");
   // Anything else in these two is for someone to look at as wikitext
   if ((side && !SIDES[side[0]]) || (size && !/^(?:s|m|l|\d+)$/.test(size)) || /[{}<>[\]]/.test(at("file"))) return null;
-  return { file: at("file"), side: SIDES[side[0]] || "", size, caption: at("caption") };
+  return { file: at("file"), side: SIDES[side[0]] || "center", size: size || "m", caption: at("caption") };
 }
 
 /** The photo's wikitext with other values. */
@@ -59,12 +69,13 @@ export function writePhoto(raw, photo) {
   if (!LINK.test(raw)) {
     const values = {};
     if (isNew("file")) values.file = photo.file;
-    if (isNew("side")) values.align = photo.side === "none" ? "" : photo.side.charAt(0);
+    if (isNew("side")) values.align = photo.side.charAt(0);
     if (isNew("size")) values.size = photo.size;
     if (isNew("caption")) values.caption = photo.caption;
     return Object.keys(values).length ? writeTemplate(raw, values) : raw;
   }
   const { target, options, last } = readLink(raw);
+  if (photo.side) return newPhoto({ ...old, ...photo, ...readExtras(options) });
   const set = (kind, text) => {
     if (last[kind] !== undefined) options[last[kind]] = text || null;
     else if (text && kind === "caption") options.push(text);
@@ -74,14 +85,16 @@ export function writePhoto(raw, photo) {
   };
   if (isNew("caption")) set("caption", photo.caption);
   if (isNew("size")) set("size", photo.size && `${photo.size}px`);
-  if (isNew("side")) set("side", photo.side);
   const name = isNew("file") ? target.replace(/^(\s*\w+\s*:\s*).*$/s, (all, start) => start + photo.file) : target;
   return `[[${[name, ...options.filter((option) => option !== null)].join("|")}]]`;
 }
 
+/** Whether it's [[Image:…]], not {{Image}}. */
+export const isPhotoLink = (raw) => LINK.test(raw);
+
 /** A new photo, as WikiTree recommends. */
-export const newPhoto = ({ file, side, size, caption }) =>
-  `{{Image|file=${[file, side && side !== "none" && `align=${side.charAt(0)}`, size && `size=${size}`, caption && `caption=${caption}`].filter(Boolean).join("\n|")}\n}}`;
+export const newPhoto = ({ file, side, size, label, link, caption }) =>
+  `{{Image|file=${[file, side && `align=${side.charAt(0)}`, size && `size=${size}`, label && `label=${label}`, link && `link=${link}`, caption && `caption=${caption}`].filter(Boolean).join("\n|")}\n}}`;
 
 /** Whether text can be a caption without spoiling what's around it. */
 export const isSafeCaption = (text) => isSafeValue(text) && (text.match(/\[\[/g) || []).length === (text.match(/\]\]/g) || []).length;

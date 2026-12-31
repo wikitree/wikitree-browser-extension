@@ -9,7 +9,7 @@ import { readInlineFragment, readWikitext, withApostrophes, writeWikitext } from
 import { createEditor, insertBlocks, isMarkActive, tableFromRows } from "./editorSetup";
 import { drawPicture, el, findTemplate, templateKind, waiting } from "./nodeViews";
 import { readTarget } from "./linkTarget";
-import { isPhotoName, isSafeCaption, newPhoto, profilePhotos, readPhoto, readPhotoName, writePhoto } from "./photo";
+import { isPhotoLink, isPhotoName, isSafeCaption, newPhoto, profilePhotos, readPhoto, readPhotoName, writePhoto } from "./photo";
 import { getInlineText } from "./plainText";
 import { describePerson, knownProfiles, lookUpProfiles, searchPeople } from "./profileLookup";
 import { schema } from "./schema";
@@ -640,20 +640,28 @@ export function templateDialog(root, { raw, isNew, onDone, onRemove, onRaw, pict
 
 /* ---------- Photos ---------- */
 
-const PHOTO_SIDES = { "": "As WikiTree places it", left: "Left", center: "Center", right: "Right" };
+const PHOTO_SIDES = { left: "Left", center: "Center", right: "Right" };
+const LINK_HELP = {
+  block: "WikiTree ignores the side of an [[Image:…]]. Pick one and it's rewritten as {{Image}}, so it works.",
+  paragraph: "WikiTree ignores the side of an [[Image:…]]. Pick one and it's rewritten as {{Image}}, on its own line above this paragraph.",
+  "": "To put this photo on one side, take it out of the line it's in and add it on its own line.",
+};
 
-/** A photo, new or already there. owner is the WikiTree ID whose photos can be picked. onDone gets the wikitext. */
-export function photoDialog(root, { raw, owner, onDone, onRemove, onRaw }) {
+/**
+ * A photo, new or already there. owner is the WikiTree ID whose photos can be picked. onDone gets the wikitext.
+ * place is where a [[Image:…]] is: "block", "paragraph", or "" where it can't be made an {{Image}}.
+ */
+export function photoDialog(root, { raw, owner, place = "block", onDone, onRemove, onRaw }) {
   const old = raw ? readPhoto(raw) : { file: "", side: "right", size: "m", caption: "" };
-  const isLink = /^\[\[/.test(raw || "");
+  const isLink = isPhotoLink(raw || "");
   const file = el("input", { type: "text", spellcheck: "false", "data-focus": true, placeholder: "Smith-1.jpg", value: old.file });
   const caption = el(old.caption.includes("\n") ? "textarea" : "input", { type: "text", rows: 3 });
   caption.value = old.caption;
-  const sides = old.side === "none" ? { ...PHOTO_SIDES, none: "On its own line" } : PHOTO_SIDES;
+  const sides = { ...(isLink && { "": "As it is now" }), ...PHOTO_SIDES };
   const side = el("select", {}, Object.entries(sides).map(([value, label]) => el("option", { value }, label)));
   side.value = old.side;
-  const sizes = isLink ? [] : [["s", "Small"], ["m", "Medium"], ["l", "Large"]];
-  const size = el("select", {}, [["", "As WikiTree shows it"], ...sizes, ["px", "A width in pixels"]].map(([value, label]) => el("option", { value }, label)));
+  const sizes = isLink ? [["", "As WikiTree shows it"]] : [["s", "Small"], ["m", "Medium"], ["l", "Large"]];
+  const size = el("select", {}, [...sizes, ["px", "A width in pixels"]].map(([value, label]) => el("option", { value }, label)));
   const isWidth = /^\d+$/.test(old.size);
   size.value = isWidth ? "px" : old.size;
   const width = el("input", { type: "number", min: "20", max: "1000", step: "10", value: isWidth ? old.size : "250" });
@@ -720,7 +728,8 @@ export function photoDialog(root, { raw, owner, onDone, onRemove, onRaw }) {
       field("Photo", file, "Its name on WikiTree, or the address of its page. A new photo has to be uploaded to WikiTree first."),
       preview,
       field("Caption", caption),
-      el("div", { class: "wbe-ve-row" }, field("Side", side), field("Size", size), widthField)
+      el("div", { class: "wbe-ve-row" }, isLink && !place ? null : field("Side", side), field("Size", size), widthField),
+      isLink ? el("p", { class: "wbe-ve-help" }, LINK_HELP[place]) : null
     ),
     actions: [
       ...(onRemove ? [{ label: "Remove", danger: true, run: onRemove }] : []),
@@ -733,7 +742,7 @@ export function photoDialog(root, { raw, owner, onDone, onRemove, onRaw }) {
         return "Type the photo's name on WikiTree, with its ending, such as Smith-1.jpg.";
       }
       const words = caption.value.trim();
-      if (words !== old.caption && !isSafeCaption(words)) {
+      if ((words !== old.caption || (isLink && side.value)) && !isSafeCaption(words)) {
         caption.focus();
         return "The caption has a | or an unfinished link or template in it, which would break the photo.";
       }
