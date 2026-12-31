@@ -2,7 +2,7 @@ import { registerFeature } from "../../core/options/options_registry";
 import { isProfileEdit, isSpaceEdit } from "../../core/pageType";
 
 registerFeature({
-  name: "Visual Biography Editor",
+  name: "Visual Editor",
   id: "visualEditor",
   description:
     "Adds a “Visual Editor” button to the edit page. It opens the biography much as it looks on the profile, so you " +
