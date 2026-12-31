@@ -44,7 +44,9 @@ import {
   findCensusSentenceInBio,
   tidyCensusResidence,
 } from "./censusNarrativeUtils.js";
+import { currentBioText, isBioGiven, useBioText } from "./bioSource.js";
 import { addWorking, getBioText, removeWorking, setBioText } from "./editorUtils.js";
+import { isBusy, stopIfOver, takeTurn } from "./turns.js";
 import { revealInBiography } from "../../core/enhancedEditor";
 import { assignPersonNames, setOrderBirthDate } from "./auto_bio_person.js";
 // Find a Grave citation helpers removed per user request
@@ -82,7 +84,7 @@ import {
 } from "./nameUtils.js";
 import { sortPeopleByBirthDate } from "./peopleSortUtils.js";
 import { findBestMatch, searchName, topOfLineOnlyCondition } from "./onsUtils.js";
-import { addAutoBioUI, addErrorMessage, migrateAutoBioAiModelOptions } from "./autoBioUI.js";
+import { addAutoBioUI, addErrorMessage, checkForAutoBioMarker, migrateAutoBioAiModelOptions } from "./autoBioUI.js";
 import { WBE_AUTO_BIO_APP_ID } from "./autoBioConstants.js";
 import { buildFamilyForPrivateProfiles, getBiographySpouseParents } from "./privateFamilyUtils.js";
 import {
@@ -4107,7 +4109,7 @@ function getFamilyFromCitations() {
 }
 
 function getOriginalBioTextWithoutRefs() {
-  const thisBio = document.getElementById("wpTextbox1").value.replace(/<ref[^>]*\/>/g, "");
+  const thisBio = currentBioText().replace(/<ref[^>]*\/>/g, "");
   const dummy = document.createElement("div");
   dummy.innerHTML = thisBio;
   const refs = dummy.querySelectorAll("ref");
@@ -4804,7 +4806,7 @@ async function collectStickersAndBoxes(feature = "autoBio") {
   let thingsToAddAfterBioHeading = [];
   let thingsToAddBeforeBioHeading = [];
 
-  const currentBio = $("#wpTextbox1").val();
+  const currentBio = currentBioText();
   const genealogicallyDefinedPlacement = findGenealogicallyDefinedLinePlacement(currentBio);
 
   if (genealogicallyDefinedPlacement && genealogicallyDefinedPlacement.beforeBiography === false) {
@@ -4862,7 +4864,7 @@ async function collectStickersAndBoxes(feature = "autoBio") {
 }
 
 function getFamilySearchFacts() {
-  const currentBio = $("#wpTextbox1").val();
+  const currentBio = currentBioText();
   const facts = [];
   const factsMatch = currentBio.matchAll(/\*\s?Fact: [A-Z].+/g);
   for (var match of factsMatch) {
@@ -5113,7 +5115,7 @@ export function addUnsourced(feature = "autoBio") {
     }
   });
   if (doCheck == true) {
-    const currentBio = $("#wpTextbox1").val();
+    const currentBio = currentBioText();
     if (autoBioCheck(currentBio) == false) {
       let unsourcedCategory;
       let unsourcedTemplate;
@@ -5529,21 +5531,101 @@ async function fixLocations() {
       const toUpdate = event?.ID ? event.ID.replace(/^m/, "") : "";
       window.profilePerson[toUpdate] = event.Location;
     }
-    if (document.getElementById(event?.ID)) {
-      document.getElementById(event?.ID).value = event?.Location;
+    const field = document.getElementById(event?.ID);
+    if (field) {
+      const before = field.value;
+      field.value = event?.Location;
+      if (field.value !== before) {
+        changedFields.push({ id: event.ID, from: before, to: field.value });
+      }
     }
   });
 }
 
-export async function generateBio() {
-  window.autoBio_originalBio = await getBioText(); // Capture original text before any changes (and bring the box up to date)
+let changedFields = []; // the place boxes that this run has corrected: {id, from, to}
+
+/** Writes a new biography above the old one in the edit box. */
+export function generateBio() {
+  const isWaiting = isBusy();
+  if (isWaiting) addWorking(); // (so that the button doesn't seem to do nothing)
+  return takeTurn(async (turn) => {
+    if (isWaiting) removeWorking();
+    let isFinished = false;
+    turn.cleanUp = () => isFinished || removeWorking();
+    try {
+      await writeBio(turn);
+    } finally {
+      isFinished = true;
+    }
+  });
+}
+
+// What the page's own Auto Bio buttons go by, which a run for the Visual Editor leaves alone
+const pageState = [
+  "autoBio_originalBio",
+  "autoBio_originalFields",
+  "autoBio_cleanDraft",
+  "autoBio_commentBlock",
+  "autoBio_lastGenerated",
+];
+
+/**
+ * Writes a new biography from this text and gives it back, with the message to go above the old one, for the Visual
+ * Editor. The page is left as it was.
+ * @returns {Promise<{text: string, fields: {id: string, from: string, to: string}[], page: object}>} fields are the
+ * place boxes that Auto Bio would correct, and page is for showOnPage
+ */
+export function generateBioFrom(text) {
+  return takeTurn(async (turn) => {
+    const before = pageState.map((name) => window[name]);
+    turn.cleanUp = () => {
+      useBioText(null);
+      pageState.forEach((name, index) => (window[name] = before[index]));
+      changedFields.forEach(({ id, from, to }) => {
+        const field = document.getElementById(id);
+        if (field?.value === to) field.value = from;
+      });
+    };
+    changedFields = [];
+    useBioText(text);
+    await loadAutoBioOptions();
+    stopIfOver(turn);
+    const newBio = await writeBio(turn);
+    stopIfOver(turn);
+    const page = Object.fromEntries(pageState.map((name) => [name, window[name]]));
+    return { text: newBio, fields: changedFields, page };
+  });
+}
+
+/** Runs something that reads the biography (Auto Categories, Family Lists) on this text, not on the edit box. */
+export function withBioText(text, run) {
+  return takeTurn(async (turn) => {
+    turn.cleanUp = () => useBioText(null);
+    useBioText(text);
+    const result = await run();
+    stopIfOver(turn);
+    return result;
+  });
+}
+
+/** For a biography that the Visual Editor has put in the edit box: Auto Bio's own buttons and reminder, or none. */
+export async function showOnPage(page) {
+  Object.assign(window, page);
+  await checkForAutoBioMarker();
+}
+
+async function writeBio(turn) {
+  const isGiven = isBioGiven();
+  changedFields = [];
+  window.autoBio_originalBio = isGiven ? currentBioText() : await getBioText(); // Capture original text before any changes (and bring the box up to date)
   window.autoBio_originalFields = captureAutoBioFormState();
-  addWorking(); // (before the loading below, which can take a while the first time)
+  if (!isGiven) addWorking(); // (before the loading below, which can take a while the first time)
 
   try {
     await loadUSStates();
     await loadFirstNameVariants();
     templatesObject = await getTemplates();
+    stopIfOver(turn);
 
     window.autoBioNotes = [];
 
@@ -5554,7 +5636,7 @@ export async function generateBio() {
       });
     }
 
-    const currentBio = $("#wpTextbox1").val();
+    const currentBio = currentBioText();
     localStorage.setItem("previousBio", currentBio);
 
     /* Check for any text before == Biography == that is not a category or a template.
@@ -5609,13 +5691,15 @@ export async function generateBio() {
     window.usedPlaces = [];
     let profileID = profilePerson.Name;
     window.profileID = profileID;
-    [window.profilePerson] = await WikiTreeAPI.getProfile(
+    const [profilePerson] = await WikiTreeAPI.getProfile(
       WBE_AUTO_BIO_APP_ID,
       profileID,
       "Id,Name,FirstName,MiddleName,MiddleInitial,LastNameAtBirth,LastNameCurrent,Nicknames,LastNameOther,RealName,Prefix,Suffix," +
         "BirthDate,DeathDate,BirthLocation,DeathLocation,BirthDateDecade,DeathDateDecade,Gender,IsLiving,Privacy,Father,Mother,HasChildren," +
         "NoChildren,DataStatus,Connected,ShortName,Derived.BirthName,Derived.BirthNamePrivate,LongName,LongNamePrivate,Parents,Children,Spouses,Siblings"
     );
+    stopIfOver(turn);
+    window.profilePerson = profilePerson;
 
     if (window.profilePerson && !window.profilePerson?.DeathLocation) {
       window.profilePerson.DeathLocation = "";
@@ -5647,7 +5731,9 @@ export async function generateBio() {
 
     if (!window.profilePerson.Name) {
       window.autoBioNotes.push(
-        "Is this profile private? You may get better results by logging in to the apps server (click the button above)."
+        isGiven
+          ? "Is this profile private? You may get better results by logging in to the apps server (close the Visual Editor and click the button above the edit box)."
+          : "Is this profile private? You may get better results by logging in to the apps server (click the button above)."
       );
       window.profilePerson.Name = profileID;
       window.profilePerson.MiddleInitial = "";
@@ -5666,6 +5752,7 @@ export async function generateBio() {
     }
 
     await buildFamilyForPrivateProfiles();
+    stopIfOver(turn);
 
     const nuclearFamily = familyArray(window.profilePerson);
     nuclearFamily.forEach(function (member) {
@@ -5684,6 +5771,7 @@ export async function generateBio() {
     // Get spouse parents
     if (!window.biographySpouseParents) {
       await getSpouseParents();
+      stopIfOver(turn);
     }
     // window.profilePerson.BirthName is their FirstName + MiddleName if they have a MiddleName
     if (isOK(window.profilePerson.MiddleName)) {
@@ -5726,6 +5814,7 @@ export async function generateBio() {
     sourcesArray(removeNotesBeforeBio(currentBio));
     expandTemplateCitations();
     await prepareWikiLinks();
+    stopIfOver(turn);
 
     // Find A Grave citation automation removed; no-op
 
@@ -5734,6 +5823,7 @@ export async function generateBio() {
 
     // Stickers and boxes
     const stickersAndBoxes = await getStickersAndBoxes();
+    stopIfOver(turn);
     const bioHeaderAndStickers = bioHeader + stickersAndBoxes;
 
     //Add birth
@@ -6163,6 +6253,7 @@ export async function generateBio() {
 
     if (window.autoBioOptions?.locationCategories == true) {
       await getLocationCategories();
+      stopIfOver(turn);
     }
 
     // Add occupation categories
@@ -6404,6 +6495,7 @@ export async function generateBio() {
 
     // Add stuff before the bio
     let stuffBeforeTheBioText = await getStuffBeforeTheBioText();
+    stopIfOver(turn);
 
     let outputText = "";
     let timelineText = "";
@@ -6473,6 +6565,8 @@ export async function generateBio() {
     const finalOutput = outputText.replace(/(\s\.)(?=\s|$)/g, "");
     window.autoBio_cleanDraft = finalOutput;
     window.autoBio_lastGenerated = finalOutput; // Legacy support
+    if (isGiven) return finalOutput;
+    if (turn.isOver()) return;
     await setBioText(finalOutput);
     removeWorking();
 
@@ -6481,7 +6575,9 @@ export async function generateBio() {
     await addAutoBioUI(); // Add the Auto Bio UI buttons
     await revealInBiography(0); // Show the new biography, which went in at the top
   } catch (error) {
+    if (isGiven) throw error;
     console.log(error);
+    if (turn.isOver()) return;
     removeWorking();
     if ($("#errorDiv").length == 0) {
       const isAppsServerAccessError = WikiTreeAPI.isLikelyAppsServerAccessError(error);
@@ -6685,16 +6781,16 @@ function addSubsection(title) {
 }
 
 let boldBit = "";
+
+export async function loadAutoBioOptions() {
+  window.autoBioOptions = await migrateAutoBioAiModelOptions(await getFeatureOptions("autoBio"));
+  boldBit = window.autoBioOptions?.boldNames ? "'''" : "";
+}
+
 shouldInitializeFeature("autoBio").then((result) => {
   if (result) {
     import("./auto_bio.css");
-    getFeatureOptions("autoBio").then(async (options) => {
-      window.autoBioOptions = await migrateAutoBioAiModelOptions(options);
-      boldBit = "";
-      if (window.autoBioOptions?.boldNames) {
-        boldBit = "'''";
-      }
-
+    loadAutoBioOptions().then(() => {
       if (isIansProfile) {
         addErrorMessage();
       }
@@ -6738,6 +6834,7 @@ export {
 } from "./dateUtils.js";
 export { analyzeColumns } from "./columnAnalysisUtils.js";
 export { addWorking, removeWorking } from "./editorUtils.js";
+export { hasAiKey, improveBio } from "./autoBioUI.js";
 export { minimalPlace, nameLink } from "./displayUtils.js";
 export { getFormData, getPronouns } from "./profileUtils.js";
 export { capitalizeFirstLetter } from "./textUtils.js";

@@ -19,6 +19,7 @@ import {
   setTextColor,
   toHexColor,
 } from "./wikiAttributes.js";
+import { parseSeparatedValues } from "./separatedValues";
 import { getSortedOrder, looksLikeHeadings } from "./columnSort.js";
 import { buildTable } from "./tablePreview.js";
 import { findLosses, findTables, makeBold, readTable, writeCells } from "./wikiTableText.js";
@@ -112,6 +113,7 @@ function getDataCellHtml({
   attributes = "",
   isHeader = false,
   isPlaceholder = false,
+  isFiller = false,
   masterRow = "",
   masterCol = "",
 } = {}) {
@@ -123,7 +125,8 @@ function getDataCellHtml({
   const mergedClass = colspan > 1 || rowspan > 1 ? ` class="${mergedCellClass}"` : "";
   const keptAttributes = attributes ? ` data-cell-attributes="${escapeAttribute(attributes)}"` : "";
   const header = isHeader ? ` data-header="true"` : "";
-  return `<td${mergedClass}${spanAttrs}${header}${keptAttributes}>${getTextInputHtml(value, bgColor, isBold)}</td>`;
+  const filler = isFiller ? ` data-filler="true"` : "";
+  return `<td${mergedClass}${spanAttrs}${header}${filler}${keptAttributes}>${getTextInputHtml(value, bgColor, isBold)}</td>`;
 }
 
 function normalizeWikiCell(cell) {
@@ -171,7 +174,9 @@ function buildRenderMatrix(rows) {
     });
   });
 
-  return matrix;
+  // Rows can be shorter than others: the cells they don't have can be filled in here too
+  const columnCount = Math.max(0, ...matrix.map((row) => row.length));
+  return matrix.map((row) => Array.from({ length: columnCount }, (_, index) => row[index] || { type: "filler" }));
 }
 
 function getCellColSpan(cell) {
@@ -763,6 +768,11 @@ function renderTableFromData(parsedData, wikiTableData = null) {
           return;
         }
 
+        if (cellInfo.type === "filler") {
+          rowHtml += `${getDataCellHtml({ bgColor: row.bgColor || "#ffffff", isBold: row.isBold, isFiller: true })}\n`;
+          return;
+        }
+
         rowHtml += `${getDataCellHtml({
           value: cellInfo.cell.text,
           bgColor: row.bgColor || "#ffffff",
@@ -1098,8 +1108,13 @@ function getTableWikitext() {
           rowspan: getCellRowSpan(cell),
           attributes: cell.attr("data-cell-attributes") || "",
           isHeader: isHeaderRow || cell.attr("data-header") === "true",
+          isFiller: cell.attr("data-filler") === "true",
         };
       });
+    // A short row stays short if nothing was put in the cells it didn't have
+    const isUnused = ({ text, colspan, rowspan, attributes, isFiller }) =>
+      isFiller && !text.trim() && colspan === 1 && rowspan === 1 && !attributes;
+    while (cells.length && isUnused(cells[cells.length - 1])) cells.pop();
     // Rows left empty at the end of the grid aren't wanted, but ones that the table came with are
     const isWanted = cells.some((cell) => cell.text.trim()) || row.attr("data-row-empty") === "true";
     return { cells, isWanted, attributes: getCurrentRowAttributes(row) };
@@ -1141,36 +1156,16 @@ async function replaceTableInEditor(oldText, newText) {
 
 // The main button is Save Changes when a table in the editor is being changed, and otherwise the copy one
 function updateMainButtons() {
-  const isReplacing = Boolean(window.selectedTable);
-  $("#wikitableWizardGenerateAndReplaceTable").toggle(isReplacing);
+  const isReplacing = Boolean(window.selectedTable || visualEditor);
+  $("#wikitableWizardGenerateAndReplaceTable")
+    .toggle(isReplacing)
+    .text(visualEditor?.isNew ? "Add Table" : "Save Changes");
+  if (visualEditor) {
+    $("#wikitableWizardGenerateAndReplaceTable").attr("title", "Put this table in the Visual Editor");
+  }
   $("#wikitableWizardGenerateAndCopyTable")
     .toggleClass("btn-primary", !isReplacing)
     .toggleClass("btn-secondary", isReplacing);
-}
-
-// Rows of values with something between them that quotes can protect, as spreadsheets write them:
-// "Boston, Massachusetts","Ann ""Annie"" Smith". Quotes that aren't around a whole value are just text.
-function parseSeparatedValues(data, delimiter) {
-  const text = data.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").replace(/\n+$/, "");
-  const rows = [[]];
-  for (let at = 0; at <= text.length; ) {
-    const quoted = text.slice(at).match(/^"((?:[^"]|"")*)"/);
-    const after = quoted && text[at + quoted[0].length];
-    let value;
-    if (quoted && (after === undefined || after === delimiter || after === "\n")) {
-      value = quoted[1].replace(/""/g, '"').replace(/\n/g, "<br>");
-      at += quoted[0].length;
-    } else {
-      let end = at;
-      while (end < text.length && text[end] !== delimiter && text[end] !== "\n") end++;
-      value = text.slice(at, end);
-      at = end;
-    }
-    rows[rows.length - 1].push(value.trim());
-    if (text[at] === "\n") rows.push([]);
-    at++;
-  }
-  return rows;
 }
 
 // Count the spaces that start a token and are not the last space of a four-space run.
@@ -1361,6 +1356,51 @@ function addHashesToRows(parsedRows) {
   });
 }
 
+// Shows a table's wikitext, or a list of values, in the grid
+function openText(text) {
+  const tables = findTables(text);
+  // (a table with its end missing is worth a try)
+  const table = tables[0] || (/^\{\|/.test(text) ? text : "");
+  if (table) {
+    const wikiTableData = parseWikiTableData(table);
+    renderTableFromData(null, wikiTableData);
+
+    const losses = findLosses(readTable(table), readTable(getTableWikitext()));
+    if (losses.length) {
+      showWarning("The Wizard can't keep everything in this table. If you use the new one, these will be lost or changed:", losses);
+    } else if (text !== table) {
+      showWarning("Only the first table was opened. Any other text or tables you copied with it were left out.");
+    }
+    tableHistory.states[tableHistory.at].warning = $("#wikitableWizardWarning").html();
+  } else {
+    renderTableFromData(parseDelimitedText(text));
+  }
+}
+
+let visualEditor = null; // {isNew, save(wikitext)} when the Visual Editor opened the popup
+
+/**
+ * Opens the popup over the Visual Editor: with a table from it, or empty for a new one. onSave gets the finished
+ * table's wikitext and returns whether it went in.
+ */
+export function openWizardForVisualEditor({ table = "", onSave }) {
+  window.selectedTable = null;
+  $("#wikitableWizardModal").remove();
+  visualEditor = { isNew: !table, save: onSave };
+  createWikitableWizard();
+  // (out of the edit form, which is under the Visual Editor)
+  $("#wikitableWizardModal").appendTo(document.body);
+  if (table) openText(table.trim());
+  $("#wikitableWizardTable .cell").first().trigger("focus");
+}
+
+/** The Visual Editor has closed: its table has nowhere to go now. */
+export function closeWizardForVisualEditor() {
+  if (!visualEditor) return;
+  visualEditor = null;
+  $("#wikitableWizardModal, #wikitableContextMenu").remove();
+}
+
 function createwikitableWizardModal() {
   const modalHtml = `
     <div id="wikitableWizardModal" style="display:none">
@@ -1491,23 +1531,7 @@ function createwikitableWizardModal() {
           return;
         }
 
-        const tables = findTables(text);
-        // (a table with its end missing is worth a try)
-        const table = tables[0] || (/^\{\|/.test(text) ? text : "");
-        if (table) {
-          const wikiTableData = parseWikiTableData(table);
-          renderTableFromData(null, wikiTableData);
-
-          const losses = findLosses(readTable(table), readTable(getTableWikitext()));
-          if (losses.length) {
-            showWarning("The Wizard can't keep everything in this table. If you use the new one, these will be lost or changed:", losses);
-          } else if (text !== table) {
-            showWarning("Only the first table was opened. Any other text or tables you copied with it were left out.");
-          }
-          tableHistory.states[tableHistory.at].warning = $("#wikitableWizardWarning").html();
-        } else {
-          renderTableFromData(parseDelimitedText(text));
-        }
+        openText(text);
       } catch (err) {
         console.error("Error reading clipboard:", err);
         showCopyMessage("Failed to read clipboard", 1);
@@ -1555,7 +1579,11 @@ function createwikitableWizardModal() {
       const wikitext = generateTable();
       if (!wikitext) return;
 
-      if (await replaceTableInEditor(window.selectedTable, wikitext)) {
+      if (visualEditor ? visualEditor.save(wikitext) : await replaceTableInEditor(window.selectedTable, wikitext)) {
+        if (visualEditor) {
+          closeWizardForVisualEditor();
+          return;
+        }
         window.selectedTable = null; // (what it was isn't there now)
         updateMainButtons();
         showWarning();

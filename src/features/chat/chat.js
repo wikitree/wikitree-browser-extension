@@ -3099,6 +3099,11 @@ async function runEditCommand(command) {
     appendMessage("assistant", `"${command.title}" isn't on this page's edit menu: it may be switched off in the extension's options.`);
     return;
   }
+  if (command.kind === "run" && window.wbeOpenEditor) {
+    appendMessage("assistant", `Running ${command.title} in the Visual Editor.`, { shouldPersist: false });
+    window.wbeOpenEditor.run(command.title);
+    return;
+  }
   if (command.kind === "run") {
     menuItem.click();
     appendMessage("assistant", `Ran ${command.title}, as on the edit menu. Check the biography box before you save.`, { shouldPersist: false });
@@ -3108,7 +3113,7 @@ async function runEditCommand(command) {
   let built;
   try {
     const { buildFamilyListText } = await import(/* webpackChunkName: "family-lists" */ "../family_lists/family_lists");
-    built = await buildFamilyListText(command.list);
+    built = await buildFamilyListText(command.list, window.wbeOpenEditor ? window.wbeOpenEditor.getText() : null);
   } catch (error) {
     console.error("wbe: edit command failed", command.title, error);
     built = { error: `${command.title} didn't work this time: ${error?.message || "try the edit menu"}.` };
@@ -3135,6 +3140,7 @@ async function runEditCommand(command) {
 
 // The biography being edited: from the enhanced editor when it's on, else the box.
 async function liveBiography() {
+  if (window.wbeOpenEditor) return window.wbeOpenEditor.getText();
   const box = document.querySelector("#wpTextbox1");
   return enhancedEditorOn() ? (await readEnhancedEditor())?.text ?? box?.value ?? "" : box?.value ?? "";
 }
@@ -3296,6 +3302,10 @@ async function answerCategorySuggestions() {
 function editCategoryAction(category) {
   const say = (text) => appendMessage("assistant", text, { shouldPersist: false });
   const add = async () => {
+    if (window.wbeOpenEditor) {
+      const isAdded = window.wbeOpenEditor.addCategory(category);
+      return say(isAdded ? `Added [[Category: ${category}]] at the top of the biography in the Visual Editor.` : `${category} is already in the biography.`);
+    }
     const box = document.querySelector("#wpTextbox1");
     if (!box) {
       say("There's no biography box on this page.");
@@ -3337,6 +3347,12 @@ function editTextActions(text) {
   };
   const insert = async () => {
     pendingEditInsert = null;
+    if (window.wbeOpenEditor) {
+      appendMessage("assistant", window.wbeOpenEditor.insert(text) ? "Added in the Visual Editor." : "That can't go where the cursor is in the Visual Editor: click somewhere else and try again.", {
+        shouldPersist: false,
+      });
+      return;
+    }
     const inserted = insertIntoBiography(withBreak) || (enhancedEditorOn() && (await insertIntoEnhancedEditor(withBreak)));
     if (inserted) {
       revealInBiography();

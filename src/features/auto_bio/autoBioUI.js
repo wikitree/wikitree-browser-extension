@@ -147,12 +147,7 @@ export async function addAutoBioUI() {
       "<div id='autoBioButtonBox' style='display: inline-flex; gap: 2px; align-items: center; margin-left: 2px; position: relative;'></div>"
     );
 
-    // (Ollama on this computer counts: it needs no key)
-    const hasAIKey =
-      SHARED_AI_KEY_IDS.some((keyId) => String(window.autoBioOptions?.[keyId] || "").trim() !== "") ||
-      Boolean(aiConfigFor(window.autoBioOptions || {}).key);
-
-    if (hasAIKey) {
+    if (hasAiKey()) {
       // AI BUTTON
       const aiButton = $("<button id='improveAI' class='small editToolbarButton'>Improve with AI</button>");
       aiButton.on("click", improveBioWithAI);
@@ -270,6 +265,62 @@ export async function addAutoBioUI() {
   }
 }
 
+// (Ollama on this computer counts: it needs no key)
+export function hasAiKey() {
+  return (
+    SHARED_AI_KEY_IDS.some((keyId) => String(window.autoBioOptions?.[keyId] || "").trim() !== "") ||
+    Boolean(aiConfigFor(window.autoBioOptions || {}).key)
+  );
+}
+
+/**
+ * Asks the AI to add to the new biography what it lacks from the old one.
+ * @returns {Promise<{bio?: string, problem?: string}>} the improved biography, or what to tell the member
+ */
+export async function improveBio(oldBio, newBio) {
+  window.autoBioOptions = await migrateAutoBioAiModelOptions(await getFeatureOptions("autoBio"));
+  const { provider, key: selectedKey, model: selectedModel } = aiConfigFor(window.autoBioOptions || {});
+  const requestPayload = {
+    action: "improveBioWithAI", // FIXED: Matches background.js listener
+    oldBio: oldBio,
+    newBio: newBio,
+    provider: provider,
+    key: selectedKey,
+    model: selectedModel,
+    diedWord: window.autoBioOptions?.diedWord || "died",
+    inlineCitations:
+      typeof window.autoBioOptions?.inlineCitations !== "undefined" ? window.autoBioOptions.inlineCitations : true,
+    dateFormat: window.autoBioOptions?.dateFormat || "MDY",
+    dateStatusFormat: window.autoBioOptions?.dateStatusFormat || "abbreviations",
+    yearsDateStatusFormat: window.autoBioOptions?.yearsDateStatusFormat || "symbols",
+    deathPosition: window.autoBioOptions?.deathPosition || false,
+    customInstructions:
+      localStorage.getItem("autoBioUseCustomInstructions") === "true"
+        ? localStorage.getItem("autoBioCustomInstructions")
+        : "",
+  };
+
+  if (!requestPayload.key) {
+    return { problem: "API Key is missing! Please ensure you have entered your API Key in the Auto Bio Options." };
+  }
+
+  const response = await chrome.runtime.sendMessage(requestPayload);
+  if (!response?.success) {
+    console.error("AI Response Error:", response);
+    return {
+      problem:
+        "AI Error: " +
+        (response ? response.error : "No response from AI service. Check that your API Key is correct and has credits."),
+    };
+  }
+  return {
+    bio: response.bio
+      .replace(/```markdown/g, "")
+      .replace(/```/g, "")
+      .trim(),
+  };
+}
+
 async function improveBioWithAI(e) {
   e.preventDefault();
   const btn = $(this);
@@ -279,10 +330,7 @@ async function improveBioWithAI(e) {
   addWorking();
 
   try {
-    // 1. REFRESH OPTIONS
-    window.autoBioOptions = await migrateAutoBioAiModelOptions(await getFeatureOptions("autoBio"));
-
-    // 2. STRICT VARIABLE USAGE (Per User Request)
+    // STRICT VARIABLE USAGE (Per User Request)
     const oldBio = window.autoBio_originalBio;
     // Prefer cleanDraft (captured before UI add-ons), fallback to lastGenerated if needed
     let newBio = window.autoBio_cleanDraft || window.autoBio_lastGenerated;
@@ -296,57 +344,17 @@ async function improveBioWithAI(e) {
       return;
     }
 
-    const { provider, key: selectedKey, model: selectedModel } = aiConfigFor(window.autoBioOptions || {});
-    const requestPayload = {
-      action: "improveBioWithAI", // FIXED: Matches background.js listener
-      oldBio: oldBio,
-      newBio: newBio,
-      provider: provider,
-      key: selectedKey,
-      model: selectedModel,
-      diedWord: window.autoBioOptions?.diedWord || "died",
-      inlineCitations:
-        typeof window.autoBioOptions?.inlineCitations !== "undefined" ? window.autoBioOptions.inlineCitations : true,
-      dateFormat: window.autoBioOptions?.dateFormat || "MDY",
-      dateStatusFormat: window.autoBioOptions?.dateStatusFormat || "abbreviations",
-      yearsDateStatusFormat: window.autoBioOptions?.yearsDateStatusFormat || "symbols",
-      deathPosition: window.autoBioOptions?.deathPosition || false,
-      customInstructions:
-        localStorage.getItem("autoBioUseCustomInstructions") === "true"
-          ? localStorage.getItem("autoBioCustomInstructions")
-          : "",
-    };
-
-    console.log("Sending to AI:", requestPayload);
-
-    if (!requestPayload.key) {
-      alert("API Key is missing! Please ensure you have entered your API Key in the Auto Bio Options.");
+    const { bio: aiBio, problem } = await improveBio(oldBio, newBio);
+    if (problem) {
+      alert(problem);
       return;
     }
 
-    // Now send to AI
-    const response = await chrome.runtime.sendMessage(requestPayload);
+    // Ensure newBio (Base) doesn't have the Auto Bio marker/comments causing diff noise on the left side
+    // We use a generic comment remover to be absolutely sure no instructions leak into the Diff view.
+    newBio = newBio.replace(/<!--[\s\S]*?-->/g, "").trim();
 
-    if (response && response.success) {
-      let aiBio = response.bio
-        .replace(/```markdown/g, "")
-        .replace(/```/g, "")
-        .trim();
-
-      // Ensure newBio (Base) doesn't have the Auto Bio marker/comments causing diff noise on the left side
-      // We use a generic comment remover to be absolutely sure no instructions leak into the Diff view.
-      newBio = newBio.replace(/<!--[\s\S]*?-->/g, "").trim();
-
-      showAIResult(aiBio, newBio, oldBio);
-    } else {
-      console.error("AI Response Error:", response);
-      alert(
-        "AI Error: " +
-          (response
-            ? response.error
-            : "No response from AI service. Check that your API Key is correct and has credits.")
-      );
-    }
+    showAIResult(aiBio, newBio, oldBio);
   } catch (error) {
     console.error(error);
     alert("Error: " + error.message);

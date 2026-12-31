@@ -158,6 +158,7 @@ import "./features/migration_category_helper/migration_category_helper";
 import "./features/remove_from_watchlist/remove_from_watchlist";
 import "./features/save_buttons_style_options/save_buttons_style_options"; // Disabled for now
 import "./features/sticky_toolbar/sticky_toolbar";
+import "./features/visual_editor/visual_editor_bootstrap";
 import "./features/wikitable_wizard/wikitable_wizard_bootstrap";
 import "./features/wtPlus/wtPlus";
 

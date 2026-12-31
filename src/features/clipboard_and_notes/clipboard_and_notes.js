@@ -469,6 +469,12 @@ async function editClipping(key, type, e) {
 async function copyClippingToClipboard(theText) {
   await copyTextOnly(theText);
 
+  // The Visual Editor is open over the page: it goes in there
+  if (window.wbeOpenEditor) {
+    window.wbeOpenEditor.insert(theText);
+    return;
+  }
+
   // The user clicked into a text field before choosing the clipping: put it there,
   // whichever field it is (a location, a date, the biography...).
   const target = rememberedTarget();
@@ -1226,6 +1232,10 @@ function showGroup($tab) {
 
 function setClipboardText() {
   $("#clipboardInfo").remove();
+  if (window.wbeOpenEditor) {
+    $("#addClipping").after("<span id='clipboardInfo'>Click a clipping to insert it at your cursor in the Visual Editor.</span>");
+    return;
+  }
   let clipboardInfoText = "";
   if ($("#toggleMarkupColor").val().match("Turn Off")) {
     clipboardInfoText =

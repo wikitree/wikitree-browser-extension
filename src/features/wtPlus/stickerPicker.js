@@ -14,7 +14,7 @@ import { KINDS, findStickers, imageOf, imageUrl } from "./stickerSearch";
 import { pickList } from "./pickList";
 import data from "./stickerImages.json";
 
-const SUGGESTED = "Check the wording: it was suggested from the picture's name.";
+export const SUGGESTED = "Check the wording: it was suggested from the picture's name.";
 const THUMB_WIDTH = 75;
 // Staging lacks about a third of these pictures (it answers 403 for them), so show www's there (2026-12-12).
 const pictureDomain = mainDomain === "staging.wikitree.com" ? "www.wikitree.com" : mainDomain;
@@ -25,7 +25,10 @@ const make = (tag, props = {}, ...children) => {
   return element;
 };
 
-function picture(sticker) {
+/** Every picture collected, for the visual editor's own list of them. */
+export const allStickers = data.stickers;
+
+export function picture(sticker) {
   const img = make("img", { alt: "", loading: "lazy", src: imageUrl(sticker, pictureDomain, THUMB_WIDTH) });
   // (no small version, perhaps because the picture is small already: try the picture itself)
   img.addEventListener(

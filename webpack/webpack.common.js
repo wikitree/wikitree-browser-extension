@@ -15,6 +15,7 @@ const lazyFeatureChunks = new Set([
   "auto-bio",
   "feed-helper",
   "wikitable-wizard",
+  "visual-editor",
   "change-family-lists",
   "image-table",
   "space-watchlist-sorter",

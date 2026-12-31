@@ -14,6 +14,15 @@ export function loadWikitableWizardModule() {
   return wikitableWizardModulePromise;
 }
 
+export async function openWizardForVisualEditor(options) {
+  const module = await loadWikitableWizardModule();
+  return module.openWizardForVisualEditor(options);
+}
+
+export async function closeWizardForVisualEditor() {
+  if (wikitableWizardModulePromise) (await wikitableWizardModulePromise).closeWizardForVisualEditor();
+}
+
 export async function createWikitableWizard(params) {
   const module = await loadWikitableWizardModule();
   return module.createWikitableWizard?.(params);

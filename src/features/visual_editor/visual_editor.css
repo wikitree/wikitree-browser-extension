@@ -1,0 +1,1979 @@
+/* The visual editor's popup. Everything is inside #wbeVisualEditor, so that nothing else on the page changes. */
+@import "prosemirror-view/style/prosemirror.css";
+@import "prosemirror-gapcursor/style/gapcursor.css";
+
+body.wbe-ve-open {
+  overflow: hidden;
+}
+
+#wbeVisualEditor {
+  --ve-text: #222;
+  --ve-muted: #5a5f5b;
+  --ve-paper: #fff;
+  --ve-panel: #f4f6f3;
+  --ve-line: #cfd6ce;
+  --ve-green: #25422d;
+  --ve-main: #25422d;
+  --ve-green-soft: #e6efe4;
+  --ve-link: #1f5c2e;
+  --ve-error: #b3261e;
+  --ve-error-soft: #fdecea;
+  --ve-warning: #8a5a00;
+  --ve-warning-soft: #fff4da;
+  --ve-tip: #2b5c8a;
+  position: fixed;
+  inset: 0;
+  z-index: 2147482000;
+  box-sizing: border-box;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.5);
+  color: var(--ve-text);
+  font-size: 16px;
+  line-height: 1.5;
+  text-align: left;
+}
+
+#wbeVisualEditor *,
+#wbeVisualEditor *::before,
+#wbeVisualEditor *::after {
+  box-sizing: border-box;
+}
+
+#wbeVisualEditor [hidden] {
+  display: none !important;
+}
+
+#wbeVisualEditor :is(button, input, select, textarea) {
+  font: inherit;
+  font-size: 14px;
+  margin: 0;
+}
+
+#wbeVisualEditor :is(button, input, select, textarea, a, summary):focus-visible {
+  outline: 2px solid #3d7dd8;
+  outline-offset: 1px;
+}
+
+#wbeVisualEditor .wbe-ve-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+#wbeVisualEditor .wbe-ve-window {
+  display: flex;
+  flex-direction: column;
+  max-width: 1280px;
+  height: 100%;
+  margin: 0 auto;
+  overflow: hidden;
+  background: var(--ve-paper);
+  border-radius: 8px;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.35);
+}
+
+#wbeVisualEditor .wbe-ve-spacer {
+  flex: 1;
+}
+
+/* ---------- Header and toolbars ---------- */
+
+#wbeVisualEditor .wbe-ve-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: auto;
+  margin: 0;
+  padding: 10px 16px;
+  background: var(--ve-paper);
+}
+
+#wbeVisualEditor .wbe-ve-header .wbe-ve-title {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--ve-text);
+}
+
+#wbeVisualEditor .wbe-ve-button {
+  padding: 5px 14px;
+  color: var(--ve-green);
+  background: var(--ve-paper);
+  border: 1px solid var(--ve-green);
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+#wbeVisualEditor .wbe-ve-button:hover {
+  background: var(--ve-green-soft);
+}
+
+#wbeVisualEditor .wbe-ve-button-main {
+  color: #fff;
+  background: var(--ve-main);
+}
+
+#wbeVisualEditor .wbe-ve-button-main:hover {
+  background: #35603f;
+}
+
+#wbeVisualEditor .wbe-ve-button-danger {
+  color: var(--ve-error);
+  border-color: var(--ve-error);
+}
+
+#wbeVisualEditor .wbe-ve-checks-button {
+  border-color: var(--ve-line);
+  color: var(--ve-text);
+}
+
+#wbeVisualEditor .wbe-ve-count {
+  display: inline-block;
+  min-width: 20px;
+  margin-left: 4px;
+  padding: 0 6px;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 20px;
+  text-align: center;
+  color: #fff;
+  background: #35603f;
+}
+
+#wbeVisualEditor .wbe-ve-count-error {
+  background: var(--ve-error);
+}
+
+#wbeVisualEditor .wbe-ve-count-warning {
+  background: var(--ve-warning);
+}
+
+#wbeVisualEditor .wbe-ve-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 0;
+  padding: 6px 10px;
+  background: var(--ve-panel);
+  border-top: 1px solid var(--ve-line);
+}
+
+#wbeVisualEditor .wbe-ve-tablebar {
+  background: var(--ve-green-soft);
+}
+
+#wbeVisualEditor .wbe-ve-bar-label {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+#wbeVisualEditor .wbe-ve-group {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px;
+  border-right: 1px solid var(--ve-line);
+}
+
+#wbeVisualEditor .wbe-ve-group-label {
+  padding: 0 4px;
+  color: var(--ve-muted);
+  font-size: 13px;
+  text-decoration: none;
+}
+
+#wbeVisualEditor .wbe-ve-group-label:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
+
+#wbeVisualEditor .wbe-ve-group:last-child {
+  border-right: 0;
+}
+
+#wbeVisualEditor .wbe-ve-tool {
+  min-width: 30px;
+  height: 30px;
+  padding: 0 7px;
+  color: var(--ve-text);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+#wbeVisualEditor .wbe-ve-tool:hover {
+  background: var(--ve-paper);
+  border-color: var(--ve-line);
+}
+
+#wbeVisualEditor .wbe-ve-tool[aria-pressed="true"] {
+  color: #fff;
+  background: var(--ve-main);
+}
+
+#wbeVisualEditor .wbe-ve-tool:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+#wbeVisualEditor .wbe-ve-tool-icon {
+  font-size: 20px;
+  line-height: 1;
+}
+
+#wbeVisualEditor .wbe-ve-tool-bold {
+  font-weight: 700;
+}
+
+#wbeVisualEditor .wbe-ve-tool-italics {
+  font-family: Georgia, serif;
+  font-style: italic;
+}
+
+#wbeVisualEditor .wbe-ve-tool-underline {
+  text-decoration: underline;
+}
+
+#wbeVisualEditor .wbe-ve-tool-strike {
+  text-decoration: line-through;
+}
+
+#wbeVisualEditor .wbe-ve-tool :is(sup, sub) {
+  font-size: 0.7em;
+  line-height: 0;
+}
+
+#wbeVisualEditor .wbe-ve-style {
+  width: 155px;
+  height: 30px;
+  padding: 0 6px;
+  color: var(--ve-text);
+  background: var(--ve-paper);
+  border: 1px solid var(--ve-line);
+  border-radius: 4px;
+}
+
+#wbeVisualEditor .wbe-ve-findbar {
+  background: var(--ve-green-soft);
+}
+
+#wbeVisualEditor .wbe-ve-find-text {
+  width: 190px;
+  height: 30px;
+  padding: 0 8px;
+  color: var(--ve-text);
+  background: var(--ve-paper);
+  border: 1px solid #9aa69a;
+  border-radius: 4px;
+}
+
+#wbeVisualEditor .wbe-ve-find-text[aria-invalid="true"] {
+  border-color: var(--ve-error);
+}
+
+#wbeVisualEditor .wbe-ve-find-count {
+  min-width: 74px;
+  font-size: 13px;
+  text-align: center;
+}
+
+#wbeVisualEditor .wbe-ve-find-mode {
+  width: auto;
+}
+
+#wbeVisualEditor .wbe-ve-find-tick,
+#wbeVisualEditor .wbe-ve-tick {
+  margin: 0 0 0 8px;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+#wbeVisualEditor .wbe-ve-tick {
+  display: block;
+  margin: 0 0 12px;
+  font-size: 15px;
+  white-space: normal;
+}
+
+#wbeVisualEditor .wbe-ve-find-info {
+  flex-basis: 100%;
+  padding: 0 8px;
+  font-size: 13px;
+  color: var(--ve-text);
+  overflow-wrap: anywhere;
+}
+
+#wbeVisualEditor .wbe-ve-found {
+  background: #ffe98a;
+  color: #222;
+}
+
+#wbeVisualEditor .wbe-ve-found-current {
+  background: #ffb13d;
+  outline: 2px solid #b36b00;
+}
+
+/* ---------- The text ---------- */
+
+#wbeVisualEditor .wbe-ve-main {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  border-top: 1px solid var(--ve-line);
+}
+
+#wbeVisualEditor .wbe-ve-scroll {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  background: var(--ve-paper);
+}
+
+#wbeVisualEditor .wbe-ve-page {
+  max-width: 860px;
+  min-height: 100%;
+  margin: 0 auto;
+}
+
+#wbeVisualEditor .wbe-ve-text {
+  min-height: 100%;
+  padding: 24px 32px 120px;
+  outline: none;
+  color: var(--ve-text);
+  overflow-wrap: break-word;
+}
+
+#wbeVisualEditor .wbe-ve-text p {
+  margin: 0 0 12px;
+  padding: 0;
+}
+
+#wbeVisualEditor .wbe-ve-text :is(h1, h2, h3, h4, h5, h6) {
+  position: relative;
+  margin: 20px 0 8px;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--ve-green);
+}
+
+#wbeVisualEditor .wbe-ve-text h1 {
+  --ve-level: "1";
+  --ve-line-height: 36px;
+  font-size: 28px;
+}
+
+#wbeVisualEditor .wbe-ve-text h2 {
+  --ve-level: "2";
+  --ve-line-height: 31px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--ve-line);
+  font-size: 24px;
+}
+
+#wbeVisualEditor .wbe-ve-text h3 {
+  --ve-level: "3";
+  --ve-line-height: 26px;
+  font-size: 20px;
+}
+
+#wbeVisualEditor .wbe-ve-text h4 {
+  --ve-level: "4";
+  --ve-line-height: 22px;
+  font-size: 17px;
+}
+
+#wbeVisualEditor .wbe-ve-text h5 {
+  --ve-level: "5";
+  --ve-line-height: 21px;
+  font-size: 16px;
+}
+
+#wbeVisualEditor .wbe-ve-text h6 {
+  --ve-level: "6";
+  --ve-line-height: 20px;
+  font-size: 15px;
+}
+
+/* The level, in the margin */
+#wbeVisualEditor .wbe-ve-text :is(h1, h2, h3, h4, h5, h6)::after {
+  content: "H" var(--ve-level);
+  position: absolute;
+  top: 0;
+  left: -26px;
+  font-size: 11px;
+  font-weight: 600;
+  /* The same height as the heading's first line, so it sits in the middle of it */
+  line-height: var(--ve-line-height);
+  color: var(--ve-muted);
+  pointer-events: none;
+}
+
+#wbeVisualEditor .wbe-ve-text :is(h1, h2, h3, h4, h5, h6):has(> .ProseMirror-trailingBreak:only-child)::before {
+  content: "Heading " var(--ve-level);
+  float: left;
+  height: 0;
+  opacity: 0.4;
+}
+
+#wbeVisualEditor .wbe-ve-item {
+  position: relative;
+  margin: 0 0 4px;
+  padding-left: calc(var(--wbe-ve-depth) * 26px);
+}
+
+#wbeVisualEditor .wbe-ve-item-bullet::before,
+#wbeVisualEditor .wbe-ve-item-number::before {
+  content: "•";
+  position: absolute;
+  left: calc(var(--wbe-ve-depth) * 26px - 26px);
+  width: 20px;
+  text-align: right;
+}
+
+#wbeVisualEditor .wbe-ve-item-number::before {
+  content: attr(data-number);
+  white-space: nowrap;
+  direction: rtl;
+  unicode-bidi: plaintext;
+}
+
+#wbeVisualEditor .wbe-ve-item-term {
+  padding-left: calc(var(--wbe-ve-depth) * 26px - 26px);
+  font-weight: 700;
+}
+
+#wbeVisualEditor .wbe-ve-link {
+  color: var(--ve-link);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+#wbeVisualEditor .wbe-ve-link-external::after {
+  content: "↗";
+  margin-left: 1px;
+  font-size: 0.75em;
+  opacity: 0.7;
+}
+
+#wbeVisualEditor .wbe-ve-return {
+  opacity: 0.35;
+  font-size: 0.8em;
+}
+
+#wbeVisualEditor .wbe-ve-inline-ref {
+  cursor: pointer;
+  color: var(--ve-link);
+}
+
+#wbeVisualEditor .wbe-ve-inline-ref sup {
+  top: 0;
+  padding: 0 1px;
+  vertical-align: super;
+  font-size: 0.75em;
+  line-height: 0;
+}
+
+#wbeVisualEditor .wbe-ve-inline-ref:hover {
+  background: var(--ve-green-soft);
+  border-radius: 3px;
+}
+
+#wbeVisualEditor .wbe-ve-chip,
+#wbeVisualEditor .wbe-ve-code {
+  padding: 1px 6px;
+  font-size: 0.85em;
+  background: var(--ve-green-soft);
+  border: 1px solid var(--ve-line);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+#wbeVisualEditor .wbe-ve-code {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  background: var(--ve-panel);
+}
+
+#wbeVisualEditor .wbe-ve-block {
+  position: relative;
+  margin: 0 0 6px;
+  padding: 6px 36px 6px 12px;
+  background: var(--ve-panel);
+  border: 1px solid var(--ve-line);
+  border-left: 4px solid #8fb08f;
+  border-radius: 4px;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+#wbeVisualEditor .wbe-ve-block:hover {
+  border-color: #8fb08f;
+}
+
+#wbeVisualEditor .wbe-ve-block-category {
+  display: table;
+  border-left-width: 1px;
+  border-radius: 16px;
+  background: var(--ve-green-soft);
+}
+
+#wbeVisualEditor .wbe-ve-block-label {
+  margin-right: 8px;
+  font-size: 12px;
+  color: var(--ve-muted);
+}
+
+#wbeVisualEditor .wbe-ve-block-title {
+  font-weight: 600;
+}
+
+#wbeVisualEditor .wbe-ve-block-category .wbe-ve-block-title {
+  font-weight: 400;
+}
+
+#wbeVisualEditor .wbe-ve-block-detail {
+  display: block;
+  font-size: 14px;
+  color: var(--ve-muted);
+}
+
+#wbeVisualEditor .wbe-ve-block pre {
+  max-height: 180px;
+  margin: 4px 0 0;
+  padding: 0;
+  overflow: auto;
+  background: transparent;
+  border: 0;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  color: var(--ve-text);
+}
+
+#wbeVisualEditor .wbe-ve-remove {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  font-size: 18px;
+  line-height: 1;
+  color: var(--ve-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+#wbeVisualEditor .wbe-ve-remove:hover {
+  color: #fff;
+  background: var(--ve-error);
+}
+
+/* ---------- Photos ---------- */
+
+#wbeVisualEditor .wbe-ve-block.wbe-ve-photo {
+  display: table;
+  max-width: 100%;
+  border-left-width: 1px;
+}
+
+#wbeVisualEditor .wbe-ve-photo[data-side="right"] {
+  margin-left: auto;
+}
+
+#wbeVisualEditor .wbe-ve-photo[data-side="center"] {
+  margin-left: auto;
+  margin-right: auto;
+}
+
+#wbeVisualEditor .wbe-ve-photo-picture {
+  display: block;
+}
+
+#wbeVisualEditor .wbe-ve-photo-picture img {
+  display: block;
+  max-width: var(--wbe-ve-photo-width, 300px);
+  max-height: 320px;
+}
+
+#wbeVisualEditor .wbe-ve-photo-caption {
+  display: block;
+  max-width: 400px;
+  margin-top: 4px;
+  font-size: 14px;
+}
+
+#wbeVisualEditor .wbe-ve-photo-preview img {
+  max-height: 150px;
+  margin: 0 0 12px;
+}
+
+#wbeVisualEditor .wbe-ve-pictures.wbe-ve-photos {
+  height: auto;
+  max-height: 30vh;
+  margin-bottom: 12px;
+}
+
+#wbeVisualEditor .wbe-ve-photos button[aria-pressed="true"] {
+  border-color: var(--ve-green);
+  background: var(--ve-green-soft);
+}
+
+#wbeVisualEditor .wbe-ve-check-help {
+  display: inline-block;
+  margin: 4px 0 0;
+  color: var(--ve-link);
+}
+
+/* ---------- Quotations ---------- */
+
+/* Space inside each block, not between them, so that the line at the side has no gaps */
+#wbeVisualEditor .wbe-ve-text > .wbe-ve-quoted {
+  margin: 0;
+  padding: 5px 32px;
+  border-left: 3px solid #8fb08f;
+}
+
+#wbeVisualEditor .wbe-ve-text > .wbe-ve-item.wbe-ve-quoted {
+  --wbe-ve-start: 29px;
+  padding: 2px 32px 2px calc(var(--wbe-ve-depth) * 26px + var(--wbe-ve-start));
+}
+
+#wbeVisualEditor .wbe-ve-text > .wbe-ve-item-term.wbe-ve-quoted {
+  padding-left: calc(var(--wbe-ve-depth) * 26px + 3px);
+}
+
+#wbeVisualEditor .wbe-ve-item.wbe-ve-quoted::before {
+  margin-left: var(--wbe-ve-start);
+}
+
+#wbeVisualEditor .wbe-ve-block.wbe-ve-quote-edge {
+  margin: 0;
+  padding: 2px 36px 2px 32px;
+  background: transparent;
+  border-color: transparent;
+  border-left: 3px solid #8fb08f;
+  border-radius: 0;
+  font-size: 12px;
+  cursor: default;
+}
+
+/* A photo in a quotation takes the whole line, so that the line at the side stays where it is */
+#wbeVisualEditor .wbe-ve-text > .wbe-ve-photo.wbe-ve-quoted {
+  display: block;
+}
+
+#wbeVisualEditor .wbe-ve-photo.wbe-ve-quoted[data-side="right"] {
+  text-align: right;
+}
+
+#wbeVisualEditor .wbe-ve-photo.wbe-ve-quoted[data-side="center"] {
+  text-align: center;
+}
+
+#wbeVisualEditor .wbe-ve-photo.wbe-ve-quoted:is([data-side="right"], [data-side="center"]) :is(img, .wbe-ve-photo-caption) {
+  margin-left: auto;
+}
+
+#wbeVisualEditor .wbe-ve-photo.wbe-ve-quoted[data-side="center"] :is(img, .wbe-ve-photo-caption) {
+  margin-right: auto;
+}
+
+#wbeVisualEditor .wbe-ve-quote-edge .wbe-ve-remove {
+  top: -2px;
+}
+
+#wbeVisualEditor .wbe-ve-quote-mark {
+  color: #5d8a5d;
+  font-family: Georgia, serif;
+  font-size: 1.6em;
+  line-height: 0;
+  vertical-align: -0.2em;
+}
+
+#wbeVisualEditor .wbe-ve-block-line {
+  padding: 8px 36px 8px 0;
+  background: transparent;
+  border-color: transparent;
+  cursor: default;
+}
+
+#wbeVisualEditor .wbe-ve-block-line hr {
+  height: 0;
+  margin: 8px 0;
+  border: 0;
+  border-top: 2px solid var(--ve-line);
+}
+
+#wbeVisualEditor .wbe-ve-block-references {
+  cursor: default;
+}
+
+#wbeVisualEditor .wbe-ve-block-references ol {
+  margin: 6px 0 0;
+  padding: 0 0 0 28px;
+  list-style: decimal;
+}
+
+#wbeVisualEditor .wbe-ve-block-references li {
+  margin: 0 0 4px;
+}
+
+#wbeVisualEditor .wbe-ve-source {
+  margin: 0 -6px;
+  padding: 2px 6px;
+  overflow-wrap: anywhere;
+  border-radius: 4px;
+}
+
+#wbeVisualEditor .wbe-ve-source > :last-child {
+  margin-bottom: 0;
+}
+
+#wbeVisualEditor .wbe-ve-source p {
+  margin-bottom: 6px;
+}
+
+#wbeVisualEditor .wbe-ve-source .wbe-ve-table {
+  margin: 4px 0 6px;
+}
+
+#wbeVisualEditor .wbe-ve-source .wbe-ve-table table {
+  min-width: 0;
+  font-size: inherit;
+}
+
+#wbeVisualEditor .wbe-ve-source .wbe-ve-table :is(td, th) {
+  padding: 3px 8px;
+}
+
+#wbeVisualEditor .wbe-ve-source-editable,
+#wbeVisualEditor .wbe-ve-source-editable :is(a, span) {
+  cursor: pointer;
+}
+
+/* Room between the number and the highlight. (position is for the hidden button) */
+#wbeVisualEditor .wbe-ve-block-references li {
+  position: relative;
+  padding-left: 4px;
+}
+
+#wbeVisualEditor .wbe-ve-source-editable:hover,
+#wbeVisualEditor .wbe-ve-source-editable:focus-within {
+  background: var(--ve-green-soft);
+}
+
+#wbeVisualEditor .wbe-ve-source-editable:focus-within {
+  outline: 2px solid #3d7dd8;
+  outline-offset: -2px;
+}
+
+#wbeVisualEditor .ProseMirror-selectednode {
+  outline: 2px solid #3d7dd8;
+}
+
+#wbeVisualEditor .wbe-ve-table {
+  margin: 0 0 14px;
+  overflow-x: auto;
+}
+
+#wbeVisualEditor .wbe-ve-caption {
+  padding: 4px;
+  font-weight: 600;
+  text-align: center;
+}
+
+#wbeVisualEditor .wbe-ve-table table {
+  width: auto;
+  min-width: 50%;
+  margin: 0;
+  border-collapse: collapse;
+}
+
+#wbeVisualEditor .wbe-ve-table :is(td, th) {
+  position: relative;
+  min-width: 60px;
+  padding: 5px 8px;
+  border: 1px solid #a9b3a8;
+  text-align: inherit;
+  vertical-align: top;
+}
+
+#wbeVisualEditor .wbe-ve-table th {
+  font-weight: 600;
+  background-color: var(--ve-green-soft);
+}
+
+#wbeVisualEditor .wbe-ve-table :is(td, th) > :last-child {
+  margin-bottom: 0;
+}
+
+#wbeVisualEditor .selectedCell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgba(61, 125, 216, 0.25);
+  pointer-events: none;
+}
+
+#wbeVisualEditor .wbe-ve-issue-error {
+  background: var(--ve-error-soft);
+  box-shadow: 0 2px 0 var(--ve-error);
+}
+
+#wbeVisualEditor .wbe-ve-issue-warning {
+  background: var(--ve-warning-soft);
+  box-shadow: 0 2px 0 var(--ve-warning);
+}
+
+/* ---------- The link under the cursor ---------- */
+
+#wbeVisualEditor .wbe-ve-bubble {
+  position: fixed;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: min(560px, calc(100vw - 32px));
+  padding: 4px 6px 4px 12px;
+  font-size: 14px;
+  background: var(--ve-paper);
+  border: 1px solid var(--ve-line);
+  border-radius: 6px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+}
+
+#wbeVisualEditor .wbe-ve-bubble-text {
+  margin-right: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#wbeVisualEditor .wbe-ve-bubble :is(a, button) {
+  padding: 3px 8px;
+  font-size: 14px;
+  color: var(--ve-green);
+  text-decoration: none;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+#wbeVisualEditor .wbe-ve-bubble :is(a, button):hover {
+  background: var(--ve-green-soft);
+}
+
+/* ---------- Checks ---------- */
+
+#wbeVisualEditor .wbe-ve-checks {
+  flex: 0 0 300px;
+  overflow-y: auto;
+  padding: 14px;
+  background: var(--ve-panel);
+  border-left: 1px solid var(--ve-line);
+  font-size: 14px;
+}
+
+#wbeVisualEditor .wbe-ve-checks .wbe-ve-title {
+  margin: 0 0 10px;
+  padding: 0;
+  border: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ve-text);
+}
+
+#wbeVisualEditor .wbe-ve-check-item {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  background: var(--ve-paper);
+  border: 1px solid var(--ve-line);
+  border-left: 4px solid var(--ve-tip);
+  border-radius: 4px;
+}
+
+#wbeVisualEditor .wbe-ve-check-error {
+  border-left-color: var(--ve-error);
+}
+
+#wbeVisualEditor .wbe-ve-check-warning {
+  border-left-color: var(--ve-warning);
+}
+
+#wbeVisualEditor .wbe-ve-check-text {
+  display: block;
+  width: 100%;
+  padding: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+  color: var(--ve-text);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+#wbeVisualEditor .wbe-ve-check-text:disabled {
+  opacity: 1;
+  color: var(--ve-text);
+  cursor: default;
+}
+
+#wbeVisualEditor .wbe-ve-check-text strong {
+  color: var(--ve-tip);
+}
+
+#wbeVisualEditor .wbe-ve-check-error .wbe-ve-check-text strong {
+  color: var(--ve-error);
+}
+
+#wbeVisualEditor .wbe-ve-check-warning .wbe-ve-check-text strong {
+  color: var(--ve-warning);
+}
+
+#wbeVisualEditor .wbe-ve-checks-about {
+  margin: -4px 0 12px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ve-muted);
+}
+
+#wbeVisualEditor .wbe-ve-checks-about a {
+  color: var(--ve-green);
+  text-decoration: underline;
+}
+
+#wbeVisualEditor .wbe-ve-bio-check {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--ve-line);
+}
+
+#wbeVisualEditor .wbe-ve-auto-bio {
+  margin-bottom: 18px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--ve-line);
+}
+
+#wbeVisualEditor .wbe-ve-auto-bio-notes {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  background: var(--ve-warning-soft);
+  border: 1px solid var(--ve-warning);
+  border-radius: 4px;
+  color: var(--ve-text);
+  font-size: 14px;
+}
+
+#wbeVisualEditor .wbe-ve-auto-bio-message {
+  margin: 28px 0;
+  padding: 12px 14px;
+  border-left-color: var(--ve-warning);
+  cursor: default;
+}
+
+#wbeVisualEditor .wbe-ve-auto-bio-next {
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
+#wbeVisualEditor .wbe-ve-auto-bio-message ol {
+  margin: 0 0 12px;
+  padding: 0 0 0 22px;
+  list-style: decimal;
+}
+
+#wbeVisualEditor .wbe-ve-auto-bio-old {
+  margin-top: 12px;
+  color: var(--ve-muted);
+  font-size: 14px;
+}
+
+#wbeVisualEditor .wbe-ve-text > [data-old] {
+  opacity: 0.75;
+}
+
+#wbeVisualEditor .wbe-ve-auto-bio-notes ul {
+  margin: 4px 0 0;
+  padding: 0 0 0 18px;
+  list-style: disc;
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+#wbeVisualEditor .wbe-ve-auto-bio-notes li {
+  margin: 0 0 4px;
+}
+
+#wbeVisualEditor .wbe-ve-auto-bio-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+#wbeVisualEditor .wbe-ve-auto-bio-ai {
+  display: flex;
+  gap: 6px;
+}
+
+#wbeVisualEditor .wbe-ve-auto-bio-ai > :first-child {
+  flex: 1;
+}
+
+#wbeVisualEditor .wbe-ve-places {
+  margin-bottom: 14px;
+}
+
+#wbeVisualEditor .wbe-ve-places p {
+  margin: 0 0 4px;
+}
+
+#wbeVisualEditor .wbe-ve-places label {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  margin: 0 0 4px;
+  font-weight: normal;
+}
+
+#wbeVisualEditor .wbe-ve-bio-score {
+  margin: 0 0 10px;
+}
+
+#wbeVisualEditor .wbe-ve-fix {
+  margin-top: 6px;
+  padding: 2px 10px;
+  font-size: 13px;
+}
+
+#wbeVisualEditor .wbe-ve-all-clear {
+  margin: 0;
+  color: var(--ve-muted);
+}
+
+#wbeVisualEditor .wbe-ve-status {
+  position: fixed;
+  bottom: 40px;
+  left: 50%;
+  z-index: 20;
+  max-width: 80vw;
+  padding: 8px 16px;
+  color: #fff;
+  background: #222;
+  border-radius: 6px;
+  font-size: 14px;
+  transform: translateX(-50%);
+}
+
+#wbeVisualEditor .wbe-ve-status:empty {
+  display: none;
+}
+
+/* ---------- Dialogs ---------- */
+
+#wbeVisualEditor .wbe-ve-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 8vh 16px 16px;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+#wbeVisualEditor .wbe-ve-dialog {
+  display: flex;
+  flex-direction: column;
+  width: 460px;
+  max-width: 100%;
+  max-height: 84vh;
+  margin: 0;
+  padding: 0;
+  background: var(--ve-paper);
+  border: 0;
+  border-radius: 8px;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.35);
+}
+
+#wbeVisualEditor .wbe-ve-dialog-wide {
+  width: 680px;
+}
+
+#wbeVisualEditor .wbe-ve-dialog > .wbe-ve-title {
+  margin: 0;
+  padding: 16px 20px 4px;
+  border: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--ve-text);
+}
+
+#wbeVisualEditor .wbe-ve-dialog-content {
+  padding: 8px 20px;
+  overflow-y: auto;
+  font-size: 15px;
+}
+
+#wbeVisualEditor .wbe-ve-dialog-content p {
+  margin: 0 0 10px;
+}
+
+#wbeVisualEditor .wbe-ve-dialog-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 20px 16px;
+}
+
+#wbeVisualEditor .wbe-ve-field {
+  margin: 0 0 12px;
+}
+
+#wbeVisualEditor .wbe-ve-field > label,
+#wbeVisualEditor .wbe-ve-label {
+  display: block;
+  margin: 0 0 3px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+#wbeVisualEditor .wbe-ve-field :is(input, select, textarea) {
+  display: block;
+  width: 100%;
+  max-width: none;
+  height: auto;
+  padding: 7px 9px;
+  font-size: 15px;
+  color: var(--ve-text);
+  background: var(--ve-paper);
+  border: 1px solid #9aa69a;
+  border-radius: 4px;
+}
+
+#wbeVisualEditor .wbe-ve-field input[type="file"] {
+  border: 0;
+  padding: 4px 0;
+}
+
+#wbeVisualEditor .wbe-ve-field small {
+  display: block;
+  margin-top: 3px;
+  font-size: 13px;
+  color: var(--ve-muted);
+}
+
+#wbeVisualEditor .wbe-ve-field .wbe-ve-wikitext {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+#wbeVisualEditor .wbe-ve-row {
+  display: flex;
+  gap: 16px;
+}
+
+#wbeVisualEditor .wbe-ve-row .wbe-ve-field {
+  flex: 1;
+}
+
+#wbeVisualEditor .wbe-ve-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 12px;
+  font-weight: 400;
+}
+
+#wbeVisualEditor details {
+  margin: 0 0 10px;
+}
+
+#wbeVisualEditor summary {
+  margin: 0 0 8px;
+  cursor: pointer;
+  color: var(--ve-green);
+}
+
+#wbeVisualEditor .wbe-ve-problem {
+  padding: 8px 10px;
+  color: var(--ve-error);
+  background: var(--ve-error-soft);
+  border-radius: 4px;
+}
+
+#wbeVisualEditor .wbe-ve-note {
+  color: var(--ve-muted);
+}
+
+#wbeVisualEditor .wbe-ve-results {
+  max-height: 240px;
+  margin: 0 0 12px;
+  overflow-y: auto;
+}
+
+#wbeVisualEditor .wbe-ve-results-tall {
+  height: 46vh;
+  max-height: none;
+}
+
+#wbeVisualEditor .wbe-ve-results p {
+  margin: 0;
+  color: var(--ve-muted);
+  font-size: 14px;
+}
+
+#wbeVisualEditor .wbe-ve-results button {
+  display: block;
+  width: 100%;
+  padding: 6px 10px;
+  text-align: left;
+  color: var(--ve-text);
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--ve-line);
+  cursor: pointer;
+}
+
+#wbeVisualEditor .wbe-ve-results button:is(:hover, [aria-selected="true"]) {
+  background: var(--ve-green-soft);
+}
+
+#wbeVisualEditor .wbe-ve-results button span {
+  display: block;
+  font-size: 13px;
+  color: var(--ve-muted);
+}
+
+#wbeVisualEditor .wbe-ve-waiting {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+#wbeVisualEditor .wbe-ve-waiting img {
+  flex: none;
+  box-sizing: border-box;
+  width: 40px;
+  height: 40px;
+  margin: 0;
+  border: 2px solid forestgreen;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+#wbeVisualEditor .wbe-ve-help {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: var(--ve-muted);
+}
+
+#wbeVisualEditor .wbe-ve-mini-editor > .wbe-ve-note {
+  margin: 0;
+  padding: 8px 12px;
+  border-top: 1px solid var(--ve-line);
+}
+
+#wbeVisualEditor .wbe-ve-hint {
+  padding: 8px 10px;
+  color: var(--ve-warning);
+  background: var(--ve-warning-soft);
+  border-radius: 4px;
+}
+
+#wbeVisualEditor .wbe-ve-dialog-full {
+  width: 900px;
+}
+
+#wbeVisualEditor .wbe-ve-dialog-preview {
+  width: 1000px;
+  height: 84vh;
+}
+
+#wbeVisualEditor .wbe-ve-dialog-preview .wbe-ve-dialog-content {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  padding: 8px 0;
+}
+
+#wbeVisualEditor .wbe-ve-preview {
+  flex: 1;
+  min-width: 0;
+  padding: 0 20px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+#wbeVisualEditor .wbe-ve-pictures {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
+  align-content: start;
+  gap: 8px;
+  height: 52vh;
+  padding: 2px;
+  overflow-y: auto;
+}
+
+#wbeVisualEditor .wbe-ve-pictures button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 8px 6px;
+  color: var(--ve-text);
+  background: transparent;
+  border: 1px solid var(--ve-line);
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.3;
+  text-align: center;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+#wbeVisualEditor .wbe-ve-pictures button:hover {
+  border-color: var(--ve-green);
+  background: var(--ve-green-soft);
+}
+
+/* White whatever the theme: many are black line drawings with no background */
+#wbeVisualEditor .wbe-ve-picture {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 84px;
+  height: 84px;
+  background: #fff;
+  color: #555;
+  border-radius: 4px;
+}
+
+#wbeVisualEditor .wbe-ve-picture img {
+  max-width: 76px;
+  max-height: 76px;
+}
+
+#wbeVisualEditor .wbe-ve-tabs {
+  display: flex;
+  margin: 0 0 12px;
+}
+
+#wbeVisualEditor .wbe-ve-tab {
+  flex: 1;
+  padding: 6px;
+  color: var(--ve-text);
+  background: var(--ve-panel);
+  border: 1px solid var(--ve-line);
+  cursor: pointer;
+}
+
+#wbeVisualEditor .wbe-ve-tab[aria-pressed="true"] {
+  color: #fff;
+  background: var(--ve-main);
+}
+
+#wbeVisualEditor .wbe-ve-reuse {
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+#wbeVisualEditor .wbe-ve-reuse label {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 6px 4px;
+  font-weight: 400;
+  border-bottom: 1px solid var(--ve-line);
+  overflow-wrap: anywhere;
+}
+
+#wbeVisualEditor .wbe-ve-mini-editor {
+  margin: 0 0 12px;
+  border: 1px solid #9aa69a;
+  border-radius: 4px;
+}
+
+#wbeVisualEditor .wbe-ve-mini-editor:focus-within {
+  border-color: var(--ve-green);
+}
+
+#wbeVisualEditor .wbe-ve-mini-tools {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--ve-panel);
+  border-bottom: 1px solid var(--ve-line);
+}
+
+#wbeVisualEditor .wbe-ve-mini .wbe-ve-text {
+  min-height: 110px;
+  max-height: 260px;
+  padding: 10px 12px;
+  overflow-y: auto;
+}
+
+#wbeVisualEditor .wbe-ve-mini .wbe-ve-text p {
+  margin: 0 0 6px;
+}
+
+/* A source with a table in it: nearly as big as the editor itself */
+#wbeVisualEditor .wbe-ve-dialog-source {
+  width: 1200px;
+  height: 90vh;
+  max-height: 90vh;
+}
+
+#wbeVisualEditor .wbe-ve-dialog-source .wbe-ve-mini .wbe-ve-text {
+  max-height: none;
+  height: max(200px, calc(90vh - 340px));
+}
+
+/* ---------- What changed ---------- */
+
+#wbeVisualEditor .wbe-ve-diff {
+  max-height: 50vh;
+  overflow-y: auto;
+  border: 1px solid var(--ve-line);
+  border-radius: 4px;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+#wbeVisualEditor .wbe-ve-diff-line {
+  display: flex;
+  min-height: 20px;
+  padding: 1px 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+#wbeVisualEditor .wbe-ve-diff-sign {
+  flex: 0 0 18px;
+}
+
+#wbeVisualEditor .wbe-ve-diff-add {
+  background: #e9f6ea;
+}
+
+#wbeVisualEditor .wbe-ve-diff-remove {
+  background: #fcebea;
+}
+
+#wbeVisualEditor .wbe-ve-diff ins {
+  background: #a9dcae;
+  color: inherit;
+  text-decoration: none;
+}
+
+#wbeVisualEditor .wbe-ve-diff del {
+  background: #f3b9b5;
+  color: inherit;
+  text-decoration: line-through;
+}
+
+#wbeVisualEditor .wbe-ve-diff-skip {
+  padding: 2px 8px;
+  text-align: center;
+  color: var(--ve-muted);
+  background: var(--ve-panel);
+}
+
+#wbeVisualEditor .wbe-ve-dialog-compare {
+  width: 1400px;
+  height: 90vh;
+}
+
+/* Often only a line or two: as tall as it needs to be */
+#wbeVisualEditor .wbe-ve-dialog-done {
+  height: auto;
+  max-height: 90vh;
+}
+
+#wbeVisualEditor .wbe-ve-dialog-compare .wbe-ve-dialog-content {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+#wbeVisualEditor .wbe-ve-compare,
+#wbeVisualEditor .wbe-ve-sides-box {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+#wbeVisualEditor .wbe-ve-compare > .wbe-ve-diff {
+  display: none;
+}
+
+#wbeVisualEditor .wbe-ve-sides-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  color: var(--ve-muted);
+  font-size: 14px;
+}
+
+#wbeVisualEditor .wbe-ve-sides {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-auto-rows: max-content;
+  align-content: start;
+  min-height: 0;
+  max-height: none;
+}
+
+#wbeVisualEditor .wbe-ve-side {
+  min-height: 20px;
+  padding: 1px 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+#wbeVisualEditor .wbe-ve-side-title {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 6px 12px;
+  background: var(--ve-panel);
+  border-bottom: 1px solid var(--ve-line);
+  font-family: inherit;
+  font-weight: 600;
+}
+
+#wbeVisualEditor .wbe-ve-sides > :nth-child(even) {
+  border-left: 1px solid var(--ve-line);
+}
+
+#wbeVisualEditor .wbe-ve-diff-none {
+  background: var(--ve-panel);
+}
+
+@media (max-width: 700px) {
+  #wbeVisualEditor .wbe-ve-sides-box {
+    display: none;
+  }
+
+  #wbeVisualEditor .wbe-ve-compare > .wbe-ve-diff {
+    display: block;
+    flex: 1;
+    max-height: none;
+  }
+}
+
+@media (max-width: 900px) {
+  #wbeVisualEditor {
+    padding: 0;
+  }
+
+  #wbeVisualEditor .wbe-ve-window {
+    border-radius: 0;
+  }
+
+  #wbeVisualEditor .wbe-ve-main {
+    position: relative;
+  }
+
+  #wbeVisualEditor .wbe-ve-checks {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 2;
+    width: min(300px, 90%);
+  }
+
+  #wbeVisualEditor .wbe-ve-text {
+    padding: 16px 16px 100px 28px;
+  }
+
+  #wbeVisualEditor .wbe-ve-text :is(h1, h2, h3, h4, h5, h6)::after {
+    left: -22px;
+  }
+}
+
+#wbeVisualEditor .wbe-ve-icons {
+  display: inline-flex;
+  gap: 4px;
+  margin-right: 6px;
+}
+
+#wbeVisualEditor .wbe-ve-icons:empty {
+  display: none;
+}
+
+#wbeVisualEditor .wbe-ve-icon {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 7px;
+}
+
+#wbeVisualEditor .wbe-ve-icon img {
+  display: block;
+  width: 22px;
+  height: 22px;
+}
+
+#wbeVisualEditor .wbe-ve-menu-button[aria-expanded="true"] {
+  background: var(--ve-paper);
+  border-color: var(--ve-line);
+}
+
+#wbeVisualEditor .wbe-ve-menu {
+  position: fixed;
+  z-index: 5;
+  min-width: 200px;
+  padding: 4px 0;
+  overflow-y: auto;
+  background: var(--ve-paper);
+  border: 1px solid var(--ve-line);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 25%);
+}
+
+#wbeVisualEditor .wbe-ve-menu button {
+  display: block;
+  width: 100%;
+  padding: 7px 16px;
+  text-align: left;
+  color: var(--ve-text);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+#wbeVisualEditor .wbe-ve-menu button:is(:hover, :focus) {
+  background: var(--ve-green-soft);
+  outline: none;
+}
+
+#wbeVisualEditor .wbe-ve-menu-heading {
+  padding: 8px 16px 3px;
+  color: var(--ve-muted);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+#wbeVisualEditor .wbe-ve-places small {
+  color: var(--ve-muted);
+}
+
+/* Other features' popups and messages, which would be under the editor */
+body.wbe-ve-open #wikitableWizardModal {
+  z-index: 2147482600 !important;
+}
+
+body.wbe-ve-open #wikitableContextMenu {
+  z-index: 2147482700 !important;
+}
+
+body.wbe-ve-open :is(#wbeShakyTree, .wbe-shaky-tree, .copied-message) {
+  z-index: 2147483600 !important;
+}
+
+/* The Dark Mode feature colors every element on the page, so its colors have to be put back here one by one */
+body.darkMode #wbeVisualEditor {
+  --ve-text: #e4e6e4;
+  --ve-muted: #b4bab4;
+  --ve-paper: #2b2e33;
+  --ve-panel: #36393f;
+  --ve-line: #565b63;
+  --ve-green: #b5dcb5;
+  --ve-main: #3f7a4c;
+  --ve-green-soft: #3f4f42;
+  --ve-link: #9fd6a6;
+  --ve-error: #ff9d95;
+  --ve-error-soft: #5a2f2c;
+  --ve-warning: #f0c36a;
+  --ve-warning-soft: #544522;
+  --ve-tip: #9cc7f0;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor :is(div, p, span, b, i, em, u, s, strong, small, sup, sub, h1, h2, h3, h4, h5, h6, header, aside, pre, ol, li, label, form, details, summary) {
+  color: inherit !important;
+  background-color: transparent !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor {
+  background: rgba(0, 0, 0, 0.6) !important;
+  color: var(--ve-text) !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-layer {
+  background: rgba(0, 0, 0, 0.5) !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor :is(.wbe-ve-window, .wbe-ve-dialog, .wbe-ve-bubble, .wbe-ve-menu, .wbe-ve-check-item) {
+  background: var(--ve-paper) !important;
+  border-color: var(--ve-line) !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor :is(.wbe-ve-toolbar, .wbe-ve-checks, .wbe-ve-block, .wbe-ve-diff-skip, .wbe-ve-side-title, .wbe-ve-diff-none, .wbe-ve-mini-tools, .wbe-ve-code) {
+  background: var(--ve-panel) !important;
+  border-color: var(--ve-line) !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor :is(.wbe-ve-tablebar, .wbe-ve-block-category, .wbe-ve-chip),
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-table th {
+  background: var(--ve-green-soft) !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-block {
+  border-left-color: #8fb08f !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-block-line,
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-quote-edge {
+  background: transparent !important;
+  border-color: transparent !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-quote-edge {
+  border-left-color: #8fb08f !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor :is(button, input, select, textarea) {
+  color: var(--ve-text) !important;
+  background: transparent !important;
+  border-color: transparent !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor :is(.wbe-ve-field :is(input, select, textarea), .wbe-ve-style) {
+  background: var(--ve-panel) !important;
+  border-color: #7d858e !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-menu button:is(:hover, :focus),
+body.darkMode #wbeVisualEditor#wbeVisualEditor :is(.wbe-ve-tool, .wbe-ve-bubble button, .wbe-ve-results button):hover,
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-results button[aria-selected="true"] {
+  background: var(--ve-green-soft) !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-results button {
+  border-bottom-color: var(--ve-line) !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor :is(.wbe-ve-button, .wbe-ve-tab) {
+  color: var(--ve-green) !important;
+  border-color: #7d858e !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-button:hover {
+  background: var(--ve-green-soft) !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-button-main,
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-tool[aria-pressed="true"],
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-tab[aria-pressed="true"] {
+  color: #fff !important;
+  background: var(--ve-main) !important;
+  border-color: var(--ve-main) !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-button-danger {
+  color: var(--ve-error) !important;
+  border-color: var(--ve-error) !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-remove:hover {
+  color: #fff !important;
+  background: #b3261e !important;
+}
+
+/* (the pictures are black lines) */
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-icon img {
+  background: transparent !important;
+  filter: invert(0.88) !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-count {
+  color: #fff !important;
+  background: #3f7a4c !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-count-error {
+  background: #b3261e !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-count-warning {
+  background: #8a5a00 !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-check-error {
+  border-left-color: var(--ve-error) !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-check-warning {
+  border-left-color: var(--ve-warning) !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-check-tip {
+  border-left-color: var(--ve-tip) !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-check-error .wbe-ve-check-text strong {
+  color: var(--ve-error) !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-check-warning .wbe-ve-check-text strong {
+  color: var(--ve-warning) !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-check-tip .wbe-ve-check-text strong {
+  color: var(--ve-tip) !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor :is(.wbe-ve-note, .wbe-ve-all-clear, .wbe-ve-checks-about, .wbe-ve-block-label, .wbe-ve-block-detail, .wbe-ve-diff-skip, .wbe-ve-field small),
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-results :is(p, button span) {
+  color: var(--ve-muted) !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor :is(.wbe-ve-link, .wbe-ve-inline-ref, .wbe-ve-bubble a),
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-text :is(h1, h2, h3, h4, h5, h6) {
+  color: var(--ve-link) !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-auto-bio-notes {
+  background: var(--ve-warning-soft) !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-auto-bio-message {
+  border-left-color: var(--ve-warning) !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-preview :is(td, th, caption, dt, dd, blockquote) {
+  color: var(--ve-text) !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-preview :is(a, a *) {
+  color: var(--ve-link) !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor :is(.wbe-ve-issue-error, .wbe-ve-problem) {
+  background: var(--ve-error-soft) !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-problem {
+  color: var(--ve-error) !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-issue-warning {
+  background: var(--ve-warning-soft) !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-status {
+  color: #222 !important;
+  background: #f0f2f0 !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-diff-add {
+  background: #24402a !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-diff-remove {
+  background: #4a2a29 !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-diff ins {
+  color: #fff !important;
+  background: #3c7a47 !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-diff del {
+  color: #fff !important;
+  background: #8f403a !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-findbar {
+  background: var(--ve-green-soft) !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-find-text {
+  background: var(--ve-panel) !important;
+  border-color: #7d858e !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-find-text[aria-invalid="true"] {
+  border-color: var(--ve-error) !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-found,
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-found * {
+  background: #ffe98a !important;
+  color: #222 !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-found-current,
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-found-current * {
+  background: #ffb13d !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-hint {
+  color: var(--ve-warning) !important;
+  background: var(--ve-warning-soft) !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-pictures button {
+  border-color: var(--ve-line) !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-photos button[aria-pressed="true"],
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-pictures button:hover {
+  background: var(--ve-green-soft) !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-picture,
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-picture * {
+  background: #fff !important;
+  color: #555 !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor ::placeholder {
+  color: #9da39d !important;
+  opacity: 1 !important;
+}
+
+@media (max-width: 600px) {
+  #wbeVisualEditor .wbe-ve-header {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  #wbeVisualEditor .wbe-ve-header .wbe-ve-title {
+    flex: 1 0 100%;
+  }
+
+  #wbeVisualEditor .wbe-ve-header .wbe-ve-spacer {
+    display: none;
+  }
+
+  #wbeVisualEditor .wbe-ve-header .wbe-ve-button {
+    padding-right: 8px;
+    padding-left: 8px;
+    white-space: nowrap;
+  }
+}

@@ -7,6 +7,7 @@ import { shouldInitializeFeature, getFeatureOptions } from "../../core/options/o
 import { dataTables, dataTableTemplateFindByName, dataTablesLoad } from "../../core/API/wtPlusData";
 import { selectCIB } from "./wtPlusDialogs";
 import { pickList } from "./pickList";
+import { tidySource } from "./tidySource";
 import { hasPictures, pictureFill, PICTURE_PARAMS } from "./stickerSearch";
 import { readEnhancedEditor, writeEnhancedEditor, revealInBiography, flashInEnhancedEditor } from "../../core/enhancedEditor";
 import {
@@ -1314,48 +1315,10 @@ function onDlgPasteSourcePaste(i, evt) {
     var clipdata = evt.clipboardData || window.clipboardData;
     var s = clipdata.getData("text/plain");
     var s1 = "";
-    s = decodeURIComponent(s);
-
-    if (dataTables.sources) {
-      for (let source of dataTables.sources) {
-        var b = false;
-        for (let condition of source.conditions) {
-          switch (condition.action) {
-            case "startsWith":
-              b = s.startsWith(condition.find);
-              break;
-            case "includes":
-              b = s.includes(condition.find);
-              break;
-            default:
-              alert("Unknown condition: " + condition.action + " defined for source: " + source.name);
-          }
-          if (b) break;
-        }
-        if (b) {
-          s1 = s;
-          for (let action of source.actions) {
-            switch (action.action) {
-              case "replaceRegEx": {
-                let reg = RegExp(action.from, "mg");
-                s1 = s1.replace(reg, action.to);
-                break;
-              }
-              case "replace":
-                s1 = s1.replace(action.from, action.to);
-                break;
-              default:
-                alert("Unknown action: " + action.action + " defined for source: " + source.name);
-                s1 = "";
-            }
-            if (s1 == "") break;
-          }
-          if (s1 !== "") {
-            tb.addToSummary = "Added " + source.description;
-            break;
-          }
-        }
-      }
+    const tidied = tidySource(s, dataTables.sources);
+    if (tidied) {
+      s1 = tidied.text;
+      tb.addToSummary = "Added " + tidied.description;
     }
 
     // Adding inline citation

@@ -138,11 +138,31 @@ async function pasteResult() {
   }
 }
 
+// What this keeps in window, which a run for the Visual Editor leaves as it was
+const pageState = ["profileID", "profilePerson", "references", "sectionsObject", "sourcesSection", "autoBioNotes"];
+
 /**
  * The text one Family Lists item would add, without copying or pasting it (Genie shows it first,
  * 2026-10-14): {text, message, otherMessage}, or {error} when there's no profile to build from.
+ * bio is the biography when it isn't in the edit box: in the Visual Editor.
  */
-export async function buildFamilyListText(functionName) {
+export async function buildFamilyListText(functionName, bio = null) {
+  if (bio === null) return buildListText(functionName);
+  const { withBioText, loadAutoBioOptions } = await loadAutoBioModule();
+  return withBioText(bio, async () => {
+    const before = pageState.map((name) => window[name]);
+    pageState.forEach((name) => (window[name] = undefined));
+    window.autoBioNotes = [];
+    try {
+      await loadAutoBioOptions();
+      return await buildListText(functionName, bio);
+    } finally {
+      pageState.forEach((name, index) => (window[name] = before[index]));
+    }
+  });
+}
+
+async function buildListText(functionName, bio = null) {
   const {
     splitBioIntoSections,
     sourcesArray,
@@ -165,12 +185,12 @@ export async function buildFamilyListText(functionName) {
   }
 
   if (functionName == "death" && !window.references) {
-    addWorking();
+    if (bio === null) addWorking();
     window.sectionsObject = splitBioIntoSections();
     if (window.sectionsObject.Sources) {
       window.sourcesSection = window.sectionsObject.Sources;
     }
-    sourcesArray($("#wpTextbox1").val());
+    sourcesArray(bio ?? $("#wpTextbox1").val());
   }
   switch (functionName) {
     case "birthAndParents":

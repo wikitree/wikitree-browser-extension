@@ -681,3 +681,55 @@ test("after saving, a reopened Wizard has no table to save over", async () => {
   expect(window.selectedTable).toBeNull();
   expect($("#wikitableWizardGenerateAndReplaceTable").css("display")).toBe("none");
 });
+
+describe("Rows with fewer cells than others", () => {
+  const shortRows = `{| border="1" cellpadding="2"
+|-
+| Date: || 3 Sep 1855
+|-
+| Groom: || John Smith || full age || bachelor
+|-
+| Witnesses: || Ann Brown
+|}`;
+  const boxCounts = () =>
+    $("#wikitableWizardTable tbody tr")
+      .get()
+      .map((row) => $(row).find("input.cell").length);
+  const box = (row, column) => $("#wikitableWizardTable tbody tr").eq(row).find("input.cell").eq(column);
+
+  beforeAll(() => {
+    $("#wikitableWizardModal").remove();
+    createWikitableWizard();
+  });
+  beforeEach(() => loadTable(shortRows));
+
+  test("are filled out in the grid, and stay as they were if that isn't used", async () => {
+    expect(boxCounts()).toEqual([4, 4, 4]);
+    expect($("#wikitableWizardWarning").text()).toBe("");
+    expect(await copiedTable()).toBe(shortRows);
+  });
+
+  test("keep what's typed in the cells they didn't have, in the right column", async () => {
+    box(0, 3).val("by banns").trigger("change");
+    expect(await copiedTable()).toBe(shortRows.replace("3 Sep 1855", "3 Sep 1855 ||  || by banns"));
+  });
+
+  test("line up with an added column", async () => {
+    $("#wikitableWizardAddColumn").trigger("click");
+    expect(boxCounts()).toEqual([5, 5, 5]);
+    box(2, 4).val("x").trigger("change");
+    expect((await copiedTable()).split("\n").find((line) => line.includes("Witnesses"))).toMatch(/Ann Brown( \|\| ){3}x$/);
+  });
+
+  test("line up beside a cell that spans rows", async () => {
+    const spanning = `{| border="1"
+|-
+| a || b || rowspan="2" | c
+|-
+| d
+|}`;
+    await loadTable(spanning);
+    expect(boxCounts()).toEqual([3, 2]);
+    expect(await copiedTable()).toBe(spanning);
+  });
+});

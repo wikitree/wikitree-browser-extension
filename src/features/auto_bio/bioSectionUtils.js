@@ -1,3 +1,4 @@
+import { currentBioText } from "./bioSource.js";
 /**
  * Splitting an existing biography into its sections and subsections so the generated
  * text can preserve what was already there.
@@ -48,7 +49,7 @@ export function normalizeTemplatesInSectionArray(textArray) {
 }
 
 export function splitBioIntoSections() {
-  const wikiText = $("#wpTextbox1").val();
+  const wikiText = currentBioText();
   let lines = [];
   if (wikiText) {
     lines = wikiText.split("\n");
