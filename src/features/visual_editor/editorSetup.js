@@ -1,8 +1,8 @@
 /* The editing itself: plugins, keys, typing shortcuts and pasting. The popup around it is in visual_editor.js. */
-import { baseKeymap, chainCommands, toggleMark } from "prosemirror-commands";
+import { baseKeymap, chainCommands } from "prosemirror-commands";
 import { dropCursor } from "prosemirror-dropcursor";
 import { gapCursor } from "prosemirror-gapcursor";
-import { history, redo, undo } from "prosemirror-history";
+import { history, isHistoryTransaction, redo, undo } from "prosemirror-history";
 import { InputRule, inputRules, undoInputRule } from "prosemirror-inputrules";
 import { keymap } from "prosemirror-keymap";
 import { Fragment, Slice } from "prosemirror-model";
@@ -10,12 +10,26 @@ import { EditorState, NodeSelection, Plugin, PluginKey, Selection, TextSelection
 import { addRowAfter, goToNextCell, isInTable, tableEditing } from "prosemirror-tables";
 import { Decoration, DecorationSet, EditorView } from "prosemirror-view";
 import { isAutoBioMessage, messageAt } from "./autoBioText";
-import { readFragment, readInlineFragment, writeInline, writeWikitext } from "./converter";
+import { keepSources, listUnusedSources } from "./changes";
+import {
+  blankLinesBetween,
+  hasEmptyLineBetween,
+  Origins,
+  readFragment,
+  readInlineFragment,
+  sharedMarks,
+  withoutMarks,
+  writeInline,
+  writeWikitext,
+} from "./converter";
 import { findPlugin } from "./find";
 import { backspaceInQuote, deleteInQuote, enterInQuote, quotesPlugin, quoteTag } from "./quotes";
 import { schema } from "./schema";
 import { collectSources } from "./sources";
-import { nodeViews } from "./nodeViews";
+import { el, nodeViews } from "./nodeViews";
+import { clearOpen, endOpen, isOpenAt, toggleStyle, typedApostrophes } from "./typedApostrophes";
+import { tagRules } from "./typedTags";
+import { onlyConstruct } from "./wikitextScan";
 
 const { nodes, marks } = schema;
 
@@ -125,6 +139,7 @@ export function toggleTag(tag) {
   return (state, dispatch) => {
     const { from, to, empty, $from } = state.selection;
     if (!$from.parent.inlineContent) return false;
+    if (endOpen(state, dispatch, tag)) return true;
     if (empty) {
       // Nothing selected: it's for what's typed next
       const current = (state.storedMarks || $from.marks()).find(isMark(marks.html, tag));
@@ -147,20 +162,26 @@ export function toggleTag(tag) {
 }
 
 export function clearFormatting(state, dispatch) {
-  const { from, to, empty } = state.selection;
-  if (empty) return false;
-  dispatch?.([marks.strong, marks.em, marks.html].reduce((tr, mark) => tr.removeMark(from, to, mark), state.tr));
+  if (state.selection.empty) return false;
+  if (dispatch) {
+    const tr = clearOpen(state.tr);
+    const { from, to } = tr.selection;
+    [marks.strong, marks.em, marks.html].forEach((mark) => tr.removeMark(from, to, mark));
+    dispatch(tr);
+  }
   return true;
 }
 
 export function isMarkActive(state, type) {
   const { from, to, empty, $from } = state.selection;
+  if (isOpenAt(state, type.name)) return true;
   return empty ? Boolean(type.isInSet(state.storedMarks || $from.marks())) : state.doc.rangeHasMark(from, to, type);
 }
 
 /** Whether the cursor or some of the selection is in <u>, <sup> or another tag shown as formatting. */
 export function isTagActive(state, tag) {
   const { from, to, empty, $from } = state.selection;
+  if (isOpenAt(state, tag)) return true;
   if (empty) return (state.storedMarks || $from.marks()).some(isMark(marks.html, tag));
   let found = false;
   state.doc.nodesBetween(from, to, (node) => {
@@ -231,6 +252,7 @@ function blockRule(pattern, make) {
 }
 
 const typingRules = [
+  ...tagRules,
   blockRule(/^(={2,6})\s$/, ([, signs]) => ({ type: nodes.heading, attrs: { level: signs.length } })),
   blockRule(/^([*#:;-])\s$/, ([, mark], parent) => {
     if (parent.type === nodes.heading) return null;
@@ -242,32 +264,21 @@ const typingRules = [
     if (state.doc.resolve(start).parent.type !== nodes.heading) return null;
     return state.tr.delete(start + match[1].length, end);
   }),
-  // A link, template or source is read once it's closed
+  // A link, template, line break or source used again is read once it's closed
   new InputRule(
-    /(?:\[\[[^[\]]+\]\]|\{\{[^{}]+\}\}|<ref(?:\s[^<>]*)?>.+<\/ref>|<ref\s[^<>]*\/>|\[https?:\/\/[^\s\]]+ [^\]]+\])$/i,
+    /(?:\[\[[^[\]]+\]\]|\{\{[^{}]+\}\}|<ref\s[^<>]*\/>|<br\s*\/?>|\[https?:\/\/[^\s\]]+ [^\]]+\])$/i,
     (state, match, start, end) => {
-      const content = readInlineFragment(match[0]);
-      return content && state.tr.replaceWith(start, end, content);
+      // What's already bold, a link or a source in it is written as wikitext again
+      const inside = state.doc.slice(start, end).content.content;
+      const around = sharedMarks(inside);
+      const whole = writeInline(withoutMarks(inside, around)) + match[0].slice(end - start);
+      const content = readInlineFragment(onlyConstruct(whole) ? whole : match[0]);
+      if (!content) return null;
+      const tr = state.tr.replaceWith(start, end, content);
+      around.forEach((mark) => tr.addMark(start, start + content.size, mark));
+      return tr;
     }
   ),
-  new InputRule(/(^|[^'])(''|''')([^'\s](?:[^']*[^'\s])?)\2$/, (state, match, start, end) => {
-    const [, before, quotes, text] = match;
-    const mark = (quotes === "''" ? marks.em : marks.strong).create();
-    const from = start + before.length;
-    const { tr } = state;
-    const inside = state.doc.slice(from + quotes.length, from + quotes.length + text.length);
-    tr.replaceRange(from, end, inside);
-    return tr.addMark(from, from + text.length, mark).removeStoredMark(mark);
-  }),
-  // Tags typed for bold or italics become bold or italics, which are written with apostrophes
-  new InputRule(/<(i|em|b|strong)>([^<>]*[^<>\s][^<>]*)<\/\1>$/i, (state, match, start, end) => {
-    const [, name, text] = match;
-    const mark = (/^(?:i|em)$/i.test(name) ? marks.em : marks.strong).create();
-    const from = start + name.length + 2;
-    const inside = state.doc.slice(from, from + text.length);
-    const tr = state.tr.replaceRange(start, end, inside);
-    return tr.addMark(start, start + text.length, mark).removeStoredMark(mark);
-  }),
   new InputRule(/^-{4}$/, (state, match, start) => {
     const $start = state.doc.resolve(start);
     if ($start.parent.type !== nodes.paragraph) return null;
@@ -315,7 +326,7 @@ function moveOffItem(view) {
 
 /** Whether a click or Enter opens an item, to change it. */
 export const canOpen = (node) =>
-  node.isAtom && !node.isText && node.type !== nodes.soft_break && !["br", "line", "references"].includes(node.attrs.kind) && !isAutoBioMessage(node) && !quoteTag(node);
+  node.isAtom && !node.isText && node.type !== nodes.soft_break && !["br", "line", "references", "unclosed"].includes(node.attrs.kind) && !isAutoBioMessage(node) && !quoteTag(node);
 
 function handleTextInput(view, from, to, text) {
   if (!(view.state.selection instanceof NodeSelection)) return false;
@@ -375,14 +386,33 @@ function copyAsWikitext(slice) {
 export const sourcesKey = new PluginKey("wbeSources");
 export const issuesKey = new PluginKey("wbeIssues");
 
-function numberLists(parent, start, decorations) {
+function drawBlankLines(count) {
+  const dom = el("div", { class: "wbe-ve-blank-lines", "aria-hidden": "true", contenteditable: "false" });
+  dom.style.setProperty("--wbe-ve-blank-lines", count);
+  return dom;
+}
+
+/** The numbers of numbered lists, blank lines, and the space where there's an empty line between two lines of a list. */
+function describeLists(parent, start, decorations, origins) {
   let counts = [];
   let previous = "";
+  let last = null;
   parent.forEach((node, offset) => {
+    const at = start + offset;
+    const isApart = last?.type === nodes.list_item && node.type === nodes.list_item && hasEmptyLineBetween(origins, last, node);
+    const blank = last && !isApart ? blankLinesBetween(origins, last, node) : 0;
+    if (blank) decorations.push(Decoration.widget(at, () => drawBlankLines(blank), { side: -1, key: `blank-${blank}`, ignoreSelection: true }));
+    last = node;
+    if (isApart) {
+      // It ends the list, so the numbers start again
+      counts = [];
+      previous = "";
+      decorations.push(Decoration.node(at, at + node.nodeSize, { class: "wbe-ve-item-apart" }));
+    }
     if (node.type !== nodes.list_item) {
       counts = [];
       previous = "";
-      if (node.type.spec.tableRole) numberLists(node, start + offset + 1, decorations);
+      if (node.type.spec.tableRole) describeLists(node, at + 1, decorations, origins);
       return;
     }
     const { marker } = node.attrs;
@@ -396,13 +426,12 @@ function numberLists(parent, start, decorations) {
     counts[depth - 1]++;
     previous = marker;
     if (marker.endsWith("#")) {
-      const at = start + offset;
       decorations.push(Decoration.node(at, at + node.nodeSize, { "data-number": `${counts[depth - 1]}.` }));
     }
   });
 }
 
-function describeSources(doc) {
+function describeSources(doc, origins) {
   const sources = collectSources(doc);
   const decorations = [];
   sources.at.forEach((source, pos) => {
@@ -421,22 +450,34 @@ function describeSources(doc) {
     if (node.attrs.kind === "references") decorations.push(Decoration.node(pos, pos + node.nodeSize, {}, { list: listFor(pos > message) }));
     if (pos > message) decorations.push(Decoration.node(pos, pos + node.nodeSize, { "data-old": "" }));
   });
-  numberLists(doc, 0, decorations);
+  describeLists(doc, 0, decorations, origins);
   return { sources, decorations: DecorationSet.create(doc, decorations) };
 }
 
-const sourcesPlugin = () =>
+const listedKey = "wbeSourceListed";
+
+const sourcesPlugin = (origins, isListing) =>
   new Plugin({
     key: sourcesKey,
     state: {
-      init: (config, { doc }) => describeSources(doc),
-      apply: (tr, value) => (tr.docChanged ? describeSources(tr.doc) : value),
+      init: (config, { doc }) => describeSources(doc, origins),
+      apply: (tr, value) => (tr.docChanged ? describeSources(tr.doc, origins) : value),
+    },
+    // (undoing puts everything back as it was by itself)
+    appendTransaction(transactions, before, state) {
+      if (!transactions.some((tr) => tr.docChanged) || transactions.some(isHistoryTransaction)) return null;
+      const [wereThere, now] = [sourcesKey.getState(before).sources, sourcesKey.getState(state).sources];
+      const kept = keepSources(state, wereThere, now);
+      // (what is cut is going to be pasted)
+      if (kept || !isListing || transactions.some((tr) => tr.getMeta("uiEvent") === "cut")) return kept;
+      return listUnusedSources(state, before, wereThere, now)?.setMeta(listedKey, true);
     },
     props: { decorations: (state) => sourcesKey.getState(state).decorations },
   });
 
 function markIssues(doc, issues) {
   const marked = issues
+    .flatMap((issue) => (issue.places || [issue]).map(({ from, to }) => ({ ...issue, from, to })))
     .filter(({ from, to }) => from !== null && to <= doc.content.size)
     .map(({ from, to, level, message }) => {
       const attrs = { class: `wbe-ve-issue wbe-ve-issue-${level}`, title: message };
@@ -472,7 +513,7 @@ const lastLinePlugin = () =>
  * Makes an editor in `place`.
  * @param {object} ui what the editor asks of the popup: editItem(view, pos, node), editLink(view), onChange(view, docChanged)
  */
-export function createEditor(place, doc, ui, { label = "Biography" } = {}) {
+export function createEditor(place, doc, ui, { label = "Biography", origins = new Origins() } = {}) {
   const command = (run) => (state, dispatch, view) => {
     run(view);
     return true;
@@ -499,10 +540,11 @@ export function createEditor(place, doc, ui, { label = "Biography" } = {}) {
     doc: start,
     selection: firstText === null ? Selection.atEnd(start) : TextSelection.create(start, firstText),
     plugins: [
+      typedApostrophes(),
       inputRules({ rules: typingRules }),
       keymap({
-        "Mod-b": toggleMark(marks.strong),
-        "Mod-i": toggleMark(marks.em),
+        "Mod-b": toggleStyle(marks.strong),
+        "Mod-i": toggleStyle(marks.em),
         "Mod-u": toggleTag("u"),
         ...Object.fromEntries([2, 3, 4, 5, 6].map((level) => [`Mod-Alt-${level}`, setBlocks(nodes.heading, () => ({ level }))])),
         "Mod-Alt-0": setBlocks(nodes.paragraph),
@@ -522,7 +564,7 @@ export function createEditor(place, doc, ui, { label = "Biography" } = {}) {
       gapCursor(),
       dropCursor({ color: "#25422d", width: 2 }),
       tableEditing(),
-      sourcesPlugin(),
+      sourcesPlugin(origins, Boolean(ui.onSourceListed)),
       quotesPlugin(),
       issuesPlugin(),
       findPlugin(),
@@ -536,14 +578,19 @@ export function createEditor(place, doc, ui, { label = "Biography" } = {}) {
     handlePaste: (editor, event) => handlePaste(editor, event, ui),
     handleTextInput,
     clipboardTextSerializer: copyAsWikitext,
+    // (room for the note about typed apostrophes, at the bottom)
+    scrollThreshold: { top: 0, right: 0, bottom: 56, left: 0 },
+    scrollMargin: { top: 5, right: 5, bottom: 64, left: 5 },
     handleClickOn(view, pos, node, nodePos, event, direct) {
       if (!direct || !canOpen(node) || event.target.closest?.("button")) return false;
       ui.editItem(view, nodePos, node);
       return true;
     },
     dispatchTransaction(tr) {
-      this.updateState(this.state.apply(tr));
+      const { state: next, transactions } = this.state.applyTransaction(tr);
+      this.updateState(next);
       ui.onChange(this, tr.docChanged);
+      if (transactions.some((one) => one.getMeta(listedKey))) ui.onSourceListed();
     },
   });
   view.dom.wbeFocus = () => view.focus();

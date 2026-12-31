@@ -38,7 +38,13 @@ import {
   isFindAGraveWithoutImage,
   looksLikeCitationText,
 } from "./citationTextUtils.js";
-import { citationCouldBeAboutEvent, couldHaveServedIn, yearFromDate, yearNearEvent } from "./citationRelevanceUtils.js";
+import {
+  citationCouldBeAboutEvent,
+  couldHaveServedIn,
+  isNearlyThisMarriage,
+  yearFromDate,
+  yearNearEvent,
+} from "./citationRelevanceUtils.js";
 import {
   censusNarrativeFromBioSentence,
   findCensusSentenceInBio,
@@ -468,7 +474,12 @@ function isReferenceRelevant(reference, event, spouse) {
     });
   }
   return (
-    !(event == "Marriage" && spouseMatch == false && reference.Year != spouse.marriage_date?.substring(0, 4)) &&
+    !(
+      event == "Marriage" &&
+      spouseMatch == false &&
+      reference.Year != spouse.marriage_date?.substring(0, 4) &&
+      !isNearlyThisMarriage(reference.Text, reference.Year, spouse)
+    ) &&
     !(
       ["Birth", "Baptism"].includes(event) && !isWithinX(reference.Year, parseInt(window.profilePerson.BirthYear), 10)
     ) &&
@@ -5691,7 +5702,7 @@ async function writeBio(turn) {
     window.usedPlaces = [];
     let profileID = profilePerson.Name;
     window.profileID = profileID;
-    const [profilePerson] = await WikiTreeAPI.getProfile(
+    const [fetchedPerson] = await WikiTreeAPI.getProfile(
       WBE_AUTO_BIO_APP_ID,
       profileID,
       "Id,Name,FirstName,MiddleName,MiddleInitial,LastNameAtBirth,LastNameCurrent,Nicknames,LastNameOther,RealName,Prefix,Suffix," +
@@ -5699,7 +5710,7 @@ async function writeBio(turn) {
         "NoChildren,DataStatus,Connected,ShortName,Derived.BirthName,Derived.BirthNamePrivate,LongName,LongNamePrivate,Parents,Children,Spouses,Siblings"
     );
     stopIfOver(turn);
-    window.profilePerson = profilePerson;
+    window.profilePerson = fetchedPerson;
 
     if (window.profilePerson && !window.profilePerson?.DeathLocation) {
       window.profilePerson.DeathLocation = "";

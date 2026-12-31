@@ -435,6 +435,21 @@ body.wbe-ve-open {
   padding-left: calc(var(--wbe-ve-depth) * 26px);
 }
 
+/* Two or more empty lines in the wikitext, which make a blank line on the profile */
+#wbeVisualEditor .wbe-ve-blank-lines {
+  height: calc(1.5em * var(--wbe-ve-blank-lines));
+}
+
+/* An empty line in the wikitext between two lines of a list */
+#wbeVisualEditor .wbe-ve-text .wbe-ve-item.wbe-ve-item-apart {
+  margin-top: 1.2em;
+}
+
+#wbeVisualEditor .wbe-ve-text > .wbe-ve-item.wbe-ve-item-apart.wbe-ve-quoted {
+  margin-top: 0;
+  padding-top: 1.3em;
+}
+
 #wbeVisualEditor .wbe-ve-item-bullet::before,
 #wbeVisualEditor .wbe-ve-item-number::before {
   content: "•";
@@ -505,6 +520,29 @@ body.wbe-ve-open {
 #wbeVisualEditor .wbe-ve-code {
   font-family: ui-monospace, Menlo, Consolas, monospace;
   background: var(--ve-panel);
+}
+
+#wbeVisualEditor .wbe-ve-typed-strong {
+  font-weight: bold;
+}
+
+#wbeVisualEditor .wbe-ve-typed-em {
+  font-style: italic;
+}
+
+#wbeVisualEditor .wbe-ve-typed-inside {
+  color: var(--ve-link);
+  background: var(--ve-green-soft);
+}
+
+#wbeVisualEditor .wbe-ve-inline-unclosed {
+  padding: 0 1px;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-weight: normal;
+  font-style: normal;
+  color: var(--ve-link);
+  background: var(--ve-green-soft);
+  border-radius: 3px;
 }
 
 #wbeVisualEditor .wbe-ve-block {
@@ -901,6 +939,58 @@ body.wbe-ve-open {
   color: var(--ve-text);
 }
 
+#wbeVisualEditor .wbe-ve-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+
+#wbeVisualEditor .wbe-ve-title-row .wbe-ve-title {
+  margin: 0;
+}
+
+#wbeVisualEditor .wbe-ve-help-button {
+  position: relative;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+  color: #fff;
+  background: var(--ve-main);
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+/* (easier to tap) */
+#wbeVisualEditor .wbe-ve-help-button::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+}
+
+#wbeVisualEditor .wbe-ve-about {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ve-text);
+  background: var(--ve-green-soft);
+  border-radius: 4px;
+}
+
+#wbeVisualEditor .wbe-ve-about a {
+  color: var(--ve-green);
+  text-decoration: underline;
+}
+
 #wbeVisualEditor .wbe-ve-check-item {
   margin: 0 0 8px;
   padding: 8px 10px;
@@ -1086,6 +1176,33 @@ body.wbe-ve-open {
 
 #wbeVisualEditor .wbe-ve-status:empty {
   display: none;
+}
+
+/* What typed apostrophes have switched on */
+#wbeVisualEditor .wbe-ve-typing {
+  position: sticky;
+  bottom: 12px;
+  z-index: 2;
+  text-align: center;
+  pointer-events: none;
+}
+
+#wbeVisualEditor .wbe-ve-typing span {
+  display: inline-block;
+  padding: 6px 14px;
+  font-size: 14px;
+  line-height: 1.4;
+  color: #fff;
+  background: #222;
+  border-radius: 6px;
+}
+
+#wbeVisualEditor .wbe-ve-mini .wbe-ve-typing {
+  padding: 6px;
+}
+
+#wbeVisualEditor .wbe-ve-mini .wbe-ve-typing:empty {
+  padding: 0;
 }
 
 /* ---------- Dialogs ---------- */
@@ -1396,6 +1513,10 @@ body.wbe-ve-open {
 #wbeVisualEditor .wbe-ve-reuse {
   max-height: 300px;
   overflow-y: auto;
+}
+
+#wbeVisualEditor .wbe-ve-reuse label ~ .wbe-ve-label {
+  margin-top: 16px;
 }
 
 #wbeVisualEditor .wbe-ve-reuse label {
@@ -1737,7 +1858,7 @@ body.darkMode #wbeVisualEditor#wbeVisualEditor :is(.wbe-ve-toolbar, .wbe-ve-chec
   border-color: var(--ve-line) !important;
 }
 
-body.darkMode #wbeVisualEditor#wbeVisualEditor :is(.wbe-ve-tablebar, .wbe-ve-block-category, .wbe-ve-chip),
+body.darkMode #wbeVisualEditor#wbeVisualEditor :is(.wbe-ve-tablebar, .wbe-ve-block-category, .wbe-ve-chip, .wbe-ve-about, .wbe-ve-typed-inside, .wbe-ve-inline-unclosed),
 body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-table th {
   background: var(--ve-green-soft) !important;
 }
@@ -1765,6 +1886,16 @@ body.darkMode #wbeVisualEditor#wbeVisualEditor :is(button, input, select, textar
 body.darkMode #wbeVisualEditor#wbeVisualEditor :is(.wbe-ve-field :is(input, select, textarea), .wbe-ve-style) {
   background: var(--ve-panel) !important;
   border-color: #7d858e !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-inline-unclosed {
+  color: var(--ve-link) !important;
+}
+
+body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-help-button {
+  color: #fff !important;
+  background: var(--ve-main) !important;
+  border: 0 !important;
 }
 
 body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-menu button:is(:hover, :focus),
@@ -1885,7 +2016,7 @@ body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-issue-warning {
   background: var(--ve-warning-soft) !important;
 }
 
-body.darkMode #wbeVisualEditor#wbeVisualEditor .wbe-ve-status {
+body.darkMode #wbeVisualEditor#wbeVisualEditor :is(.wbe-ve-status, .wbe-ve-typing span) {
   color: #222 !important;
   background: #f0f2f0 !important;
 }

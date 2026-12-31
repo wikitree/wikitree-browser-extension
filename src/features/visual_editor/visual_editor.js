@@ -3,7 +3,7 @@ The visual editor: a popup that shows the biography much as the profile does. Th
 which also writes it back, and only what was changed is written differently. Nothing goes into the edit box until
 "Done", which shows the changes first; saving is still WikiTree's own Save button.
 */
-import { toggleMark } from "prosemirror-commands";
+import $ from "jquery";
 import { closeHistory, redoDepth, undoDepth } from "prosemirror-history";
 import { NodeSelection, TextSelection } from "prosemirror-state";
 import * as JsDiff from "diff";
@@ -18,6 +18,8 @@ import { prepareBioCheck, runBioCheck } from "./bioCheckIssues";
 import {
   addCategory,
   addListedSource,
+  listedSources,
+  moveToText,
   addProjectBox,
   addSourceList,
   addSticker,
@@ -70,6 +72,7 @@ import {
   toggleTag,
   undo,
 } from "./editorSetup";
+import { toggleStyle } from "./typedApostrophes";
 import { readEditBox, writeEditBox } from "./editBox";
 import { createFindBar, findKeys, isFindKey } from "./findBar";
 import { el, findTemplate, itemName, templateSummary } from "./nodeViews";
@@ -211,10 +214,36 @@ export async function openVisualEditor() {
   }
 }
 
+/** A heading in the panel, with a ? that shows what it's about. */
+function titleWithHelp(title, ...about) {
+  const help = el("div", { class: "wbe-ve-about", hidden: true }, ...about);
+  const toggle = () => {
+    const isOpening = button.getAttribute("aria-expanded") === "false";
+    button.setAttribute("aria-expanded", String(isOpening));
+    // (jQuery's display takes over from here)
+    if (help.hidden) $(help).hide().prop("hidden", false);
+    const speed = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 200;
+    $(help).stop(true, true)[isOpening ? "slideDown" : "slideUp"](speed);
+  };
+  const button = el("button", { type: "button", class: "wbe-ve-help-button", title: `About ${title}`, "aria-label": `About ${title}`, "aria-expanded": "false", onclick: toggle }, "?");
+  return [el("div", { class: "wbe-ve-title-row" }, el("div", { class: "wbe-ve-title", role: "heading", "aria-level": "2" }, title), button), help];
+}
+
 function showEditor(original, doc, origins, { hasBioCheck, hasAutoBio, features }) {
   const icons = el("span", { class: "wbe-ve-icons" });
   const place = el("div", { class: "wbe-ve-page" });
   const checks = el("div", { class: "wbe-ve-checks-list" });
+  const bioResults = el("div", { class: "wbe-ve-checks-list" });
+  const bioCheckPanel = el(
+    "div",
+    { class: "wbe-ve-bio-check", hidden: true },
+    titleWithHelp(
+      "Bio Check",
+      "Looks for missing or weak sources, and anything that's out of place. ",
+      el("a", { href: `https://${mainDomain}/wiki/Space:BioCheckHelp`, target: "_blank", rel: "noopener" }, "Bio Check help")
+    ),
+    bioResults
+  );
   const autoBioPanel = el("div", {});
   const onlyNew = el("p", { class: "wbe-ve-checks-about", hidden: true }, "Only the new biography is checked until the old one is deleted.");
   const count = el("span", { class: "wbe-ve-count" });
@@ -225,16 +254,15 @@ function showEditor(original, doc, origins, { hasBioCheck, hasAutoBio, features 
     "div",
     { class: "wbe-ve-checks", role: "region", "aria-label": "Checks" },
     autoBioPanel,
-    el("div", { class: "wbe-ve-title", role: "heading", "aria-level": "2" }, "Checks"),
-    el(
-      "p",
-      { class: "wbe-ve-checks-about" },
+    titleWithHelp(
+      "Checks",
       isProfileEdit
         ? "Looks for broken links, problems with sources, missing headings and unfinished wikitext as you type."
         : "Looks for broken links, problems with sources and unfinished wikitext as you type."
     ),
     onlyNew,
-    checks
+    checks,
+    bioCheckPanel
   );
   let view;
   const findBar = createFindBar(() => view);
@@ -504,7 +532,7 @@ function showEditor(original, doc, origins, { hasBioCheck, hasAutoBio, features 
   }
 
   function drawIssues() {
-    const focused = checks.contains(document.activeElement);
+    const focused = [checks, bioResults].find((list) => list.contains(document.activeElement));
     const important = issues.filter((issue) => issue.level !== "tip").length;
     count.textContent = String(important || "✓");
     const worst = ["error", "warning", "tip"].find((level) => issues.some((issue) => issue.level === level));
@@ -517,7 +545,7 @@ function showEditor(original, doc, origins, { hasBioCheck, hasAutoBio, features 
         { class: `wbe-ve-check-item wbe-ve-check-${issue.level}` },
         el(
           "button",
-          { type: "button", class: "wbe-ve-check-text", disabled: issue.from === null, title: issue.from === null ? null : "Show it", onclick: () => showIssue(issue) },
+          { type: "button", class: "wbe-ve-check-text", disabled: issue.from === null, title: issue.from === null ? null : issue.places ? "Show each in turn" : "Show it", onclick: () => showIssue(issue) },
           el("strong", {}, labels[issue.level]),
           ` ${issue.message}`
         ),
@@ -535,27 +563,15 @@ function showEditor(original, doc, origins, { hasBioCheck, hasAutoBio, features 
       checks.append(el("details", { open: wasOpen }, el("summary", {}, `${tips.length} tips`), tips.slice(0, 60).map(item)));
     }
     if (!own.length) checks.append(el("p", { class: "wbe-ve-all-clear" }, "Nothing wrong found."));
-    if (bioScore !== null) {
-      const others = issues.filter((issue) => issue.isBioCheck);
-      checks.append(
-        el(
-          "div",
-          { class: "wbe-ve-bio-check" },
-          el("div", { class: "wbe-ve-title", role: "heading", "aria-level": "2" }, "Bio Check"),
-          el(
-            "p",
-            { class: "wbe-ve-checks-about" },
-            "Looks for missing or weak sources, and anything that's out of place. ",
-            el("a", { href: `https://${mainDomain}/wiki/Space:BioCheckHelp`, target: "_blank", rel: "noopener" }, "Bio Check help")
-          ),
-          el("p", { class: "wbe-ve-bio-score" }, `Bio Score: ${bioScore}`),
-          others.slice(0, 60).map(item),
-          others.length > 60 ? el("p", {}, `And ${others.length - 60} more.`) : null,
-          others.length ? null : el("p", { class: "wbe-ve-all-clear" }, "Nothing wrong found.")
-        )
-      );
-    }
-    if (focused) (checks.querySelector("button:not([disabled])") || checksButton).focus();
+    bioCheckPanel.hidden = bioScore === null;
+    const others = issues.filter((issue) => issue.isBioCheck);
+    bioResults.replaceChildren(
+      el("p", { class: "wbe-ve-bio-score" }, `Bio Score: ${bioScore}`),
+      ...others.slice(0, 60).map(item),
+      ...(others.length > 60 ? [el("p", {}, `And ${others.length - 60} more.`)] : []),
+      ...(others.length ? [] : [el("p", { class: "wbe-ve-all-clear" }, "Nothing wrong found.")])
+    );
+    if (focused) (focused.querySelector("button:not([disabled])") || checksButton).focus();
   }
 
   /** The same issue as things stand now: the text may have changed since the list was drawn. */
@@ -564,10 +580,16 @@ function showEditor(original, doc, origins, { hasBioCheck, hasAutoBio, features 
     return now.find(({ id }) => id === issue.id) || now.find(({ level, message }) => level === issue.level && message === issue.message);
   }
 
+  let lastShown = {};
+
   function showIssue(issue) {
-    const { from, to } = currentIssue(issue) || {};
-    if (from === undefined || from === null) return;
-    select(from, to);
+    const { message, from = null, to, places = [{ from, to }] } = currentIssue(issue) || {};
+    if (from === null) return;
+    // One about several places goes to the next each time
+    const index = lastShown.message === message ? (lastShown.index + 1) % places.length : 0;
+    lastShown = { message, index };
+    select(places[index].from, places[index].to);
+    if (places.length > 1) say(`${index + 1} of ${places.length}. Click again for the next one.`);
   }
 
   function select(from, to = from) {
@@ -701,14 +723,16 @@ function showEditor(original, doc, origins, { hasBioCheck, hasAutoBio, features 
     const { sources } = sourcesKey.getState(view.state);
     sourceDialog(root, {
       sources: sources.list,
-      onDone({ content, name, reuse, listed }) {
+      unnumbered: listedSources(view.state.doc),
+      onDone({ content, name, reuse, move, listed }) {
         if (listed) {
           if (apply(addListedSource(view.state, listed))) say("Source added at the end of the Sources section.");
           return;
         }
-        if (reuse) {
+        if (reuse || move) {
           const { $to } = view.state.selection;
           if (!$to.parent.inlineContent) say("Click in the text where the source goes first.");
+          else if (move) apply(moveToText(view.state, move, $to.pos), "Click in the text where the source goes first.");
           else apply(reuseSource(view.state, reuse, $to.pos), "That source is inside a template, so it can't be used again from here.");
           return;
         }
@@ -971,8 +995,8 @@ function showEditor(original, doc, origins, { hasBioCheck, hasAutoBio, features 
     ),
     group(style),
     group(
-      tool("B", `Bold (${key}B)`, command(toggleMark(marks.strong)), { active: (state) => isMarkActive(state, marks.strong), className: "wbe-ve-tool-bold" }),
-      tool("I", `Italics (${key}I)`, command(toggleMark(marks.em)), { active: (state) => isMarkActive(state, marks.em), className: "wbe-ve-tool-italics" }),
+      tool("B", `Bold (${key}B)`, command(toggleStyle(marks.strong)), { active: (state) => isMarkActive(state, marks.strong), className: "wbe-ve-tool-bold" }),
+      tool("I", `Italics (${key}I)`, command(toggleStyle(marks.em)), { active: (state) => isMarkActive(state, marks.em), className: "wbe-ve-tool-italics" }),
       tool("Plain", "Make the selected text plain, with no formatting", command(clearFormatting), { enabled: can(clearFormatting) })
     ),
     group(
@@ -1096,6 +1120,7 @@ function showEditor(original, doc, origins, { hasBioCheck, hasAutoBio, features 
     deleteOldBio: hasAutoBio ? () => autoBio.deleteOld() : null,
     editItem,
     editLink,
+    onSourceListed: () => say("Nothing else uses that source, so it's now listed under Sources, without a number."),
     onChange(editor, docChanged) {
       controls.forEach((update) => update(editor.state));
       tableBar.update(editor.state);
@@ -1167,7 +1192,7 @@ function showEditor(original, doc, origins, { hasBioCheck, hasAutoBio, features 
     };
     if (narrow.matches) toggleChecks();
     narrow.addEventListener("change", closeChecksWhenNarrow);
-    view = createEditor(place, doc, ui);
+    view = createEditor(place, doc, ui, { origins });
     autoBio = makeAutoBio();
     place.parentElement.addEventListener("scroll", placeBubble, { passive: true });
     window.addEventListener("resize", placeBubble);

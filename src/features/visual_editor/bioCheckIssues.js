@@ -5,7 +5,8 @@ place boxes; this turns what it reports into issues like those in checks.js, and
 import { Biography } from "../bioCheck/Biography";
 import { BioCheckPerson } from "../bioCheck/BioCheckPerson";
 import { theSourceRules } from "../bioCheck/SourceRules";
-import { readWikitext } from "./converter";
+import { isBiographyHeading, isSourcesHeading } from "../../core/biographyHeadings";
+import { readWikitext, writeInline } from "./converter";
 import { readRef } from "./wikitextScan";
 
 const MIN_PART = 8; // letters that have to agree before part of a line counts as the line
@@ -48,7 +49,8 @@ function readPlaces(doc) {
       const { content, name } = readRef(raw);
       places.push({ type: "source", key: content.trim() ? key(plain(content)) : "", name: name || "", ...whole });
     } else if (raw?.startsWith("{{")) {
-      places.push({ type: "template", key: key(raw.slice(2).split(/[|}\n]/)[0]), ...whole });
+      const name = raw.slice(2).split(/[|}\n]/)[0].trim().toLowerCase();
+      places.push({ type: "template", key: key(name), name, ...whole });
     } else if (node.isTextblock && node.content.size) {
       const type = node.type.name === "heading" ? "heading" : "text";
       places.push({ type, key: key(node.textBetween(0, node.content.size, " ", " ")), from: pos + 1, to: pos + 1 + node.content.size });
@@ -70,9 +72,109 @@ function findPlace(places, types, text, used = new Set()) {
   return found;
 }
 
+/** The first of the tags in some of a line to the last. */
+function placeOfTags(nodes) {
+  const tags = nodes.filter(({ node }) => node.attrs.kind === "tag" || node.marks.some((mark) => mark.type.name === "html"));
+  if (!tags.length) return null;
+  const last = tags[tags.length - 1];
+  return { from: tags[0].pos, to: last.pos + last.node.nodeSize };
+}
+
+/** The lines with only tags that aren't recommended, which are those that Bio Check has a message for. */
+function readTagLines(doc) {
+  const lines = [];
+  const add = (wikitext, place) => {
+    const text = wikitext.replace(/<!--[^]*?-->/g, "");
+    if (text.includes("<") && !theSourceRules.isRecommendedTag(text.toLowerCase())) lines.push({ key: key(text), ...place });
+  };
+  doc.descendants((node, pos) => {
+    if (node.type.name === "wiki_block") node.attrs.raw.split("\n").forEach((line) => add(line, { from: pos, to: pos + node.nodeSize }));
+    if (!node.isTextblock) return !node.isAtom;
+    let line = [];
+    const finish = () => {
+      if (!line.length) return;
+      const last = line[line.length - 1];
+      add(writeInline(line.map((one) => one.node)), placeOfTags(line) || { from: line[0].pos, to: last.pos + last.node.nodeSize });
+      line = [];
+    };
+    node.forEach((child, offset) => {
+      if (child.type.name === "soft_break") finish();
+      else line.push({ node: child, pos: pos + 1 + offset });
+    });
+    finish();
+    return false;
+  });
+  return lines;
+}
+
+/** Bio Check gives the start of each line with a tag. */
+function findTagLine(lines, message, used) {
+  const wanted = key(message.replace(HAS_TAG, ""));
+  const possible = lines.filter((line) => !used.has(line));
+  const found = possible.find((line) => line.key.startsWith(wanted)) || possible.find((line) => line.key.includes(wanted) || (line.key && wanted.includes(line.key)));
+  if (found) used.add(found);
+  return found;
+}
+
+/** The headings that a message is about. The first of several is the one to keep. */
+function headingsOf(doc, message) {
+  const [, name] = message.match(/^(?:Multiple |Empty )?(Biography|Sources|Acknowledgements|Advance Directive) (?:headings$|section$|subsection|before|is not|on a)/) || [];
+  if (!name) return [];
+  const isIt = { Biography: isBiographyHeading, Sources: isSourcesHeading }[name] || ((text) => key(text).startsWith(key(name).slice(0, 8)));
+  const found = [];
+  doc.descendants((node, pos) => {
+    if (node.type.name === "heading" && node.content.size && isIt(node.textContent)) found.push({ from: pos + 1, to: pos + 1 + node.content.size });
+  });
+  return message.startsWith("Multiple") ? found.slice(1) : found.slice(0, 1);
+}
+
+/** What's between the Sources heading and the list of sources. */
+function linesBeforeList(doc) {
+  let found = null;
+  let isDone = false;
+  doc.forEach((node, pos) => {
+    if (isDone) return;
+    if (node.type.name === "heading" && isSourcesHeading(node.textContent)) found = [];
+    else if (/^<references\b/i.test(node.attrs.raw || "")) isDone = true;
+    else if (found && node.isTextblock && node.content.size) found.push({ from: pos + 1, to: pos + 1 + node.content.size });
+    else if (found && node.isAtom) found.push({ from: pos, to: pos + node.nodeSize });
+  });
+  return (isDone && found) || [];
+}
+
+/** The places of things and text that match. */
+function findRaw(doc, pattern) {
+  const found = [];
+  doc.descendants((node, pos) => {
+    if (node.attrs.raw && pattern.test(node.attrs.raw)) found.push({ from: pos, to: pos + node.nodeSize });
+    const match = node.isText && node.text.match(pattern);
+    if (match) found.push({ from: pos + match.index, to: pos + match.index + match[0].length });
+  });
+  return found;
+}
+
+const exactly = (text) => new RegExp(text.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+
+/** Where to look for what a message is about: nothing for what isn't in the text, such as the dates. */
+function placesOfMessage(doc, places, message) {
+  const place = placeOfMessage(places, message);
+  if (place) return [place];
+  const [, category] = message.match(/ before (\[\[.+)$/) || [];
+  if (category) return findRaw(doc, exactly(category)).slice(0, 1);
+  if (/^Profile is marked unsourced|^Unsourced (?:category|research note box)/.test(message)) return findRaw(doc, /^(?:\{\{|\[\[).*unsourced/is);
+  if (/^Too many Stickers/.test(message)) return places.filter(({ type, name }) => type === "template" && theSourceRules.isSticker(name));
+  if (/ lines? between Sources and <references/.test(message)) return linesBeforeList(doc);
+  if (/^Multiple <references/.test(message)) return findRaw(doc, /<references\b/i).slice(1);
+  if (/^Notability Statement/.test(message)) return findRaw(doc, /^\{\{\s*notability\b/i).slice(0, 1);
+  if (/email address/.test(message)) return findRaw(doc, /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/);
+  if (/^Comment with no ending/.test(message)) return findRaw(doc, /<!--(?![^]*-->)/);
+  if (/<BR without/.test(message)) return findRaw(doc, /<br\b(?![^<]*>)/i);
+  return headingsOf(doc, message);
+}
+
 function placeOfMessage(places, message) {
   const [, refName] = message.match(/^Inline <ref> (.+?) (?:defined more than once|has no citation)$/) || [];
-  if (refName) return places.find((place) => place.name && key(place.name) === key(refName));
+  if (refName) return places.find((place) => place.type === "source" && place.name && key(place.name) === key(refName));
   const [, heading] = message.match(/^Wrong level heading == (.*?)(?:\.\.\.)? ==$/) || [];
   if (heading) return findPlace(places, ["heading"], heading);
   const [, line] = message.match(/^Unexpected line before Biography (.+)$/s) || [];
@@ -112,9 +214,12 @@ export function runBioCheck(text, doc, others = []) {
 
   const places = readPlaces(doc);
   const issues = [];
-  const add = (message, place) => {
-    const { from = null, to = null } = place || {};
-    issues.push({ id: `bioCheck|${message}|${from}`, level: "warning", message, from, to, fix: null, isBioCheck: true });
+  const add = (message, ...found) => {
+    const all = found.filter(Boolean).map(({ from, to }) => ({ from, to }));
+    all.sort((one, other) => one.from - other.from);
+    const { from, to } = all[0] || { from: null, to: null };
+    const issue = { id: `bioCheck|${message}|${from}`, level: "warning", message, from, to, fix: null, isBioCheck: true };
+    issues.push(all.length > 1 ? { ...issue, places: all } : issue);
   };
   if (!biography.hasSources()) add("Profile may be unsourced.");
   const used = new Set();
@@ -128,17 +233,23 @@ export function runBioCheck(text, doc, others = []) {
   }
   for (const [words, found] of unclear) {
     const start = found.length > 1 ? `${found.length} sources aren't` : "This source isn't";
-    add(`${start} ${problem}: “${shorten(words)}”`, found.find(Boolean));
+    add(`${start} ${problem}: “${shorten(words)}”`, ...found);
   }
   for (const source of biography.getInvalidDnaSources()) {
     const words = plain(source.replace(/\.\.\.$/, ""));
     add(`This DNA source may not be complete: “${shorten(words)}”`, findPlace(places, ["source", "text"], words, used));
   }
+  const all = [...biography.getSectionMessages(), ...biography.getStyleMessages()].filter((message) => !isSaidAlready(message, others));
   // It has a message for each line with a tag
-  const all = [...new Set([...biography.getSectionMessages(), ...biography.getStyleMessages()])].filter((message) => !isSaidAlready(message, others));
   const tags = all.filter((message) => HAS_TAG.test(message));
-  const messages = tags.length > 1 ? all.filter((message) => !tags.includes(message)) : all;
-  if (tags.length > 1) add(`${tags.length} lines contain an HTML tag that is not recommended, such as: ${tags[0].replace(HAS_TAG, "")}`, null);
-  for (const message of messages) add(shorten(message.trim(), 200), placeOfMessage(places, message.trim()));
+  if (tags.length) {
+    const lines = readTagLines(doc);
+    const usedLines = new Set();
+    const found = tags.map((message) => findTagLine(lines, message, usedLines));
+    const start = tags.length > 1 ? `${tags.length} lines contain an HTML tag that is not recommended, such as: ${tags[0].replace(HAS_TAG, "")}` : shorten(tags[0].trim(), 200);
+    add(start, ...found);
+  }
+  const messages = new Set(all.filter((message) => !tags.includes(message)));
+  for (const message of messages) add(shorten(message.trim(), 200), ...placesOfMessage(doc, places, message.trim()));
   return { score: biography.getScore(), issues };
 }

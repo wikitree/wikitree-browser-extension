@@ -4,7 +4,8 @@ source. Each takes the editor's state and returns a transaction, or null when th
 */
 import { isBiographyHeading, isSourcesHeading } from "../../core/biographyHeadings";
 import { TextSelection } from "prosemirror-state";
-import { useApostrophes } from "./converter";
+import { messageAt } from "./autoBioText";
+import { readFragment, useApostrophes, writeWikitext } from "./converter";
 import { formatParams } from "./corrections";
 import { schema } from "./schema";
 import { collectSources, suggestName } from "./sources";
@@ -75,11 +76,10 @@ export function addSourceList(state) {
   return old ? state.tr.insert(old.pos, title) : state.tr.insert(endOfText(blocks), [title, list]);
 }
 
-/** A source without a number in the text: a bullet at the end of the Sources section. content is inline. */
-export function addListedSource(state, content) {
-  const hasList = topBlocks(state.doc).some(({ node }) => node.attrs.kind === "references");
-  let tr = state.tr;
-  if (!findSources(topBlocks(tr.doc)) || !hasList) tr = addSourceList(state);
+/** Where the Sources section ends, before any category or box after it. The heading and list are added if need be. */
+function endOfSources(tr) {
+  const hasList = topBlocks(tr.doc).some(({ node }) => node.attrs.kind === "references");
+  if (!findSources(topBlocks(tr.doc)) || !hasList) addSourceList({ doc: tr.doc, tr });
   const blocks = topBlocks(tr.doc);
   const start = blocks.indexOf(findSources(blocks));
   let last = start;
@@ -87,7 +87,125 @@ export function addListedSource(state, content) {
     // A category or box after the sources isn't part of the list
     if (!isEmptyLine(blocks[at].node) && !["category", "template"].includes(blocks[at].node.attrs.kind)) last = at;
   }
-  return tr.insert(blocks[last].end, nodes.list_item.create({ marker: "*" }, content));
+  return blocks[last].end;
+}
+
+/** A source without a number in the text: a bullet at the end of the Sources section. content is inline. */
+export function addListedSource(state, content) {
+  const { tr } = state;
+  const end = endOfSources(tr);
+  return tr.insert(end, nodes.list_item.create({ marker: "*" }, content));
+}
+
+const SEE_ALSO = /^see also:?$/i;
+
+/**
+ * The sources without a number, such as those under "See also:": the list items in the Sources section, each with the
+ * items under it. {from, to, content}, where content is wikitext.
+ */
+export function listedSources(doc) {
+  const blocks = topBlocks(doc);
+  const heading = findSources(blocks);
+  const found = [];
+  if (!heading) return found;
+  let last = null;
+  for (const { node, pos, end } of blocks.slice(blocks.indexOf(heading) + 1)) {
+    if (node.type === nodes.heading && node.attrs.level <= heading.node.attrs.level) break;
+    const { marker } = node.attrs;
+    if (node.type !== nodes.list_item) last = null;
+    else {
+      const content = writeWikitext(nodes.doc.create(null, nodes.paragraph.create(null, node.content))).trim();
+      if (last && marker.length > last.marker.length && marker.startsWith(last.marker)) {
+        last.to = end;
+        last.content += `<br>${content}`;
+      } else found.push((last = { from: pos, to: end, marker, content }));
+    }
+  }
+  return found.filter(({ content }) => content && !/<\/?ref[\s>]/i.test(content) && !/^'*Add \[\[sources\]\] here/i.test(content));
+}
+
+/** Makes one of those a numbered source at `at`. "See also:" goes too when nothing's left under it. */
+export function moveToText(state, { from, to, content }, at) {
+  if (at > from && at < to) return null;
+  const tr = state.tr.insert(at, nodes.wiki_inline.create({ kind: "ref", raw: writeRef("<ref></ref>", { name: "", content }) }));
+  const start = tr.mapping.map(from);
+  tr.delete(start, tr.mapping.map(to));
+  const { nodeBefore: label, nodeAfter: next } = tr.doc.resolve(start);
+  const isLast = !next || next.type === nodes.heading || isEmptyLine(next) || next.attrs.kind === "category";
+  if (label && isLast && SEE_ALSO.test(label.textContent.trim())) tr.delete(start - label.nodeSize, start);
+  return tr;
+}
+
+/**
+ * When what was deleted had the text of a source that's used elsewhere too, the text goes to the next place that uses it.
+ * before and now are the sources (see collectSources) before and after the change; state is the one after it.
+ */
+export function keepSources(state, before, now) {
+  const { tr } = state;
+  for (const { name, group, content } of before.list) {
+    if (!name || !content.trim()) continue;
+    const left = now.list.find((source) => source.name === name && source.group === group);
+    const next = left && !left.content.trim() && left.uses.find((use) => !use.hidden);
+    if (next) setRaw(tr, next.pos, writeRef(next.raw, { content }));
+  }
+  return tr.docChanged ? tr : null;
+}
+
+/* ---------- Sources whose last number is deleted ---------- */
+
+const NUMBER = "\u0001";
+const textWithNumbers = (doc, from, to) => doc.textBetween(from, to, "\n", (leaf) => (leaf.attrs.kind === "ref" ? NUMBER : "x"));
+
+/** Whether all that was deleted is one or more numbers, and not the words with them. */
+function isOnlyNumbers(before, after) {
+  const from = before.content.findDiffStart(after.content);
+  if (from === null) return false;
+  let { a, b } = before.content.findDiffEnd(after.content);
+  const overlap = from - Math.min(a, b);
+  if (overlap > 0) [a, b] = [a + overlap, b + overlap];
+  const gone = textWithNumbers(before, from, a);
+  return gone.includes(NUMBER) && !gone.replaceAll(NUMBER, "").trim() && !textWithNumbers(after, from, b).includes(NUMBER);
+}
+
+/** A source's text as list items. A line under another becomes part of it, unless there's a table, which needs its lines. */
+function asListItem(content) {
+  let line = content.trim().replace(/^[*#:;\s]+/, "");
+  if (!line.includes("{|")) line = line.replace(/\s*\n[*#:;]+\s*/g, "<br>").replace(/\s*\n\s*/g, " ");
+  return readFragment(`* ${line}`);
+}
+
+/** Puts a source under "See also:", which is added if there's no list yet. */
+function addUnderSeeAlso(tr, content) {
+  const item = asListItem(content);
+  const others = listedSources(tr.doc);
+  const words = (text) => text.replace(/<br>/g, " ").replace(/\s+/g, " ").trim();
+  if (others.some((other) => words(other.content) === words(content))) return;
+  const blocks = topBlocks(tr.doc);
+  const start = blocks.indexOf(findSources(blocks));
+  let at = start < 0 ? -1 : blocks.findIndex(({ node }, index) => index > start && SEE_ALSO.test(node.textContent.trim()));
+  if (at >= 0) {
+    while (blocks[at + 1]?.node.type === nodes.list_item) at++;
+    tr.insert(blocks[at].end, item);
+  } else if (others.length) tr.insert(others[others.length - 1].to, item);
+  else {
+    const end = endOfSources(tr);
+    tr.insert(end, item).insert(end, nodes.paragraph.create(null, schema.text("See also:")));
+  }
+}
+
+/**
+ * When the last number of a source is deleted, the source goes under "See also:". It doesn't when the words with it are
+ * deleted too, nor in the old biography that Auto Bio leaves. before is the state before the change.
+ */
+export function listUnusedSources(state, before, wereThere, now) {
+  const kept = new Set(now.list.map((source) => source.content.trim()));
+  const end = messageAt(before.doc) ?? Infinity;
+  const isGone = ({ group, content, uses }) => !group && content.trim() && !kept.has(content.trim()) && uses[0].pos < end && !uses[0].hidden;
+  const gone = wereThere.list.filter(isGone);
+  if (!gone.length || !isOnlyNumbers(before.doc, state.doc)) return null;
+  const { tr } = state;
+  gone.forEach(({ content }) => addUnderSeeAlso(tr, content));
+  return tr.docChanged ? tr : null;
 }
 
 function addBiographyHeading(state) {

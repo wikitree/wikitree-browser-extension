@@ -13,10 +13,10 @@ import { isPhotoName, isSafeCaption, newPhoto, profilePhotos, readPhoto, readPho
 import { getInlineText } from "./plainText";
 import { describePerson, knownProfiles, lookUpProfiles, searchPeople } from "./profileLookup";
 import { schema } from "./schema";
-import { toggleMark } from "prosemirror-commands";
 import { createTableBar, wizardTable } from "./tableTools";
 import { isSafeValue, readTemplate, writeTemplate } from "./templateText";
 import { readRef } from "./wikitextScan";
+import { toggleStyle } from "./typedApostrophes";
 
 let nextId = 1;
 const newId = () => `wbeVe${nextId++}`;
@@ -103,7 +103,7 @@ export function openDialog(root, { title, content, submit = "OK", onSubmit, acti
     (first || form.querySelector(".wbe-ve-button-main") || form.querySelector("button")).focus();
   };
   focusFirst();
-  return { close, form };
+  return { close, form, submit: () => finish(onSubmit) };
 }
 
 export function keepFocusInside(event, container) {
@@ -264,7 +264,7 @@ function sourceEditor(content, root, onTable) {
     const button = el("button", { type: "button", class: `wbe-ve-tool wbe-ve-tool-${title.toLowerCase()}`, title, "aria-label": title }, label);
     button.addEventListener("mousedown", (event) => event.preventDefault());
     button.addEventListener("click", () => {
-      toggleMark(mark)(view.state, view.dispatch);
+      toggleStyle(mark)(view.state, view.dispatch);
       view.focus();
     });
     return { button, mark };
@@ -324,16 +324,16 @@ function sourceEditor(content, root, onTable) {
     place,
     tidied
   );
-  const view = createEditor(place, doc, ui, { label: "Source" });
+  const view = createEditor(place, doc, ui, { label: "Source", origins });
   return { dom, view, read: () => writeWikitext(view.state.doc, origins), showTable: () => showTable(view.state.doc) };
 }
 
 /**
  * Adds or edits a source.
- * onDone gets {content, name} for a source with its own text, {reuse: source} to use another again, or {listed} with
- * inline content for one that only goes in the list.
+ * onDone gets {content, name} for a source with its own text, {reuse: source} to use another again, {move: item} for one
+ * of unnumbered (see listedSources in changes.js), or {listed} with inline content for one that only goes in the list.
  */
-export function sourceDialog(root, { source, sources, uses = 1, onDone, onRemove }) {
+export function sourceDialog(root, { source, sources, unnumbered = [], uses = 1, onDone, onRemove }) {
   let dialog = null;
   // (it stays big, so that nothing jumps about when a table is deleted)
   const makeBig = () => dialog?.form.classList.add("wbe-ve-dialog-source");
@@ -353,16 +353,30 @@ export function sourceDialog(root, { source, sources, uses = 1, onDone, onRemove
     nameField
   );
   const others = source ? [] : sources.filter((other) => other.content.trim());
-  let reuse = null;
+  let chosen = null; // {reuse} or {move}
+  const choice = (result, text) => {
+    const pick = () => (chosen = result);
+    const radio = el("input", { type: "radio", name: "wbeVeReuse", onchange: pick });
+    const choose = () => {
+      pick();
+      dialog.submit();
+    };
+    return el("label", { ondblclick: choose }, radio, el("span", {}, text));
+  };
   const reuseList = el(
     "div",
-    { class: "wbe-ve-reuse", hidden: true },
-    others.map((other) => {
-      const radio = el("input", { type: "radio", name: "wbeVeReuse", onchange: () => (reuse = other) });
-      return el("label", {}, radio, el("span", {}, `${other.number}. ${getInlineText(other.content)}`));
-    })
+    { class: "wbe-ve-reuse" },
+    others.map((other) => choice({ reuse: other }, `${other.number}. ${getInlineText(other.content)}`)),
+    unnumbered.length
+      ? el("p", { class: "wbe-ve-label" }, others.length ? "Also listed under Sources, with no number in the text. " : "Listed under Sources, with no number in the text. ", "Choosing one moves it into the text.")
+      : null,
+    unnumbered.map((item) => choice({ move: item }, getInlineText(item.content)))
   );
-  let mode = "new";
+  // Mostly, the source is one that's here already
+  const hasOthers = others.length + unnumbered.length > 0;
+  let mode = hasOthers ? "again" : "new";
+  own.hidden = mode !== "new";
+  reuseList.hidden = mode === "new";
   const tab = (value, label) =>
     el(
       "button",
@@ -375,11 +389,12 @@ export function sourceDialog(root, { source, sources, uses = 1, onDone, onRemove
           own.hidden = mode !== "new";
           reuseList.hidden = mode === "new";
           event.target.parentElement.querySelectorAll("button").forEach((button) => button.setAttribute("aria-pressed", String(button === event.target)));
+          if (mode === "new") editor.view.focus();
         },
       },
       label
     );
-  const tabs = others.length ? el("div", { class: "wbe-ve-tabs" }, tab("new", "New source"), tab("again", "Use one that's already here")) : null;
+  const tabs = hasOthers ? el("div", { class: "wbe-ve-tabs" }, tab("again", "Use one that's already here"), tab("new", "New source")) : null;
   const note = uses > 1 ? el("p", { class: "wbe-ve-note" }, `This source is used in ${uses} places. Changes show in all of them.`) : null;
   dialog = openDialog(root, {
     title: source ? "Edit source" : "Add a source",
@@ -390,8 +405,8 @@ export function sourceDialog(root, { source, sources, uses = 1, onDone, onRemove
     onClose: () => editor.view.destroy(),
     onSubmit() {
       if (mode === "again") {
-        if (!reuse) return "Pick the source to use again.";
-        onDone({ reuse });
+        if (!chosen) return "Choose one of the sources first.";
+        onDone(chosen);
         return undefined;
       }
       let content = editor.read();

@@ -61,3 +61,34 @@ test("the same message for many places is one item", () => {
   expect(messages.filter((message) => /HTML tag/.test(message))).toEqual([expect.stringMatching(/^3 lines contain an HTML tag that is not recommended, such as: \* Source/)]);
   expect(shown.filter(([message]) => /“Source:”/.test(message))).toEqual([[expect.stringMatching(/^2 sources aren't/), "*"]]);
 });
+
+describe("where Bio Check's messages take you", () => {
+  function find(text, wanted) {
+    const { doc } = readWikitext(text);
+    const { issues } = runBioCheck(text, doc, findIssues(doc, { isProfile: true }));
+    const issue = issues.find(({ message }) => wanted.test(message));
+    if (!issue) throw new Error(`Only: ${issues.map(({ message }) => message).join("\n")}`);
+    if (issue.from === null) return [issue.message, null];
+    const read = ({ from, to }) => doc.textBetween(from, to, " ", ({ attrs }) => attrs.raw ?? " ");
+    return [issue.message, (issue.places || [issue]).map(read)];
+  }
+
+  test("every line with a tag, also when some are the same", () => {
+    const line = (id) => `* <span id='${id}'></span>''A Book about ${id}'' (New York)\n`;
+    const [message, places] = find(bio(`John.${GOOD}`, ["DRCHNJ", "VanWinkle", "CNYGBS", "DRCHNJ", "Wardell"].map(line).join("")), /HTML tag/);
+    expect(message).toMatch(/^5 lines contain/);
+    expect(places).toEqual(["DRCHNJ", "VanWinkle", "CNYGBS", "DRCHNJ", "Wardell"].map((id) => `<span id='${id}'></span>`));
+  });
+
+  test.each([
+    ["one tag, in the second line of a paragraph", bio(`John was born.${GOOD}\nHe <span id="a">was</span> here.`), /HTML tag/, ["was"]],
+    ["all of the same weak source", bio("John.<ref>Source:</ref> He died.<ref>Source: </ref>"), /sources aren't/, ["<ref>Source:</ref>", "<ref>Source: </ref>"]],
+    ["a second Biography heading", `${bio(`John.${GOOD}`)}\n== Biography ==\nMore.`, /^Multiple Biography/, ["Biography"]],
+    ["a category in the wrong place", bio(`John.${GOOD}\n[[Category: Kent, England]]\n`), /before \[\[Cat/i, ["[[Category: Kent, England]]"]],
+    ["lines above the list of sources", `== Biography ==\nJohn.${GOOD}\n\n== Sources ==\n* A Book of Kent\n* Another\n<references />\n`, /between Sources/, ["A Book of Kent", "Another"]],
+    ["a sub-heading for Sources", `== Biography ==\nJohn.${GOOD}\n\n=== Sources ===\n<references />\n`, /^Sources subsection/, ["Sources"]],
+    ["an email address", bio(`Ask jo@example.com about it.${GOOD}`), /email/, ["jo@example.com"]],
+  ])("%s", (name, text, wanted, places) => {
+    expect(find(text, wanted)[1]).toEqual(places);
+  });
+});

@@ -153,6 +153,9 @@ function readLinkToken(token, options) {
   return { target: inside.slice(0, pipe), label, piped: true };
 }
 
+/** What this many apostrophes switch on or off. */
+export const stylesOfQuotes = (length) => [length !== 3 && "em", length !== 2 && "strong"].filter(Boolean);
+
 function parseInline(text, options) {
   const tokens = tokenize(text, options);
   markUnclosedQuotes(tokens, options);
@@ -219,10 +222,95 @@ function styleOf(node) {
 
 const PLAIN = { em: false, strong: false, html: [] };
 
+/* ---------- Apostrophes and tags that are still open ---------- */
+
+const CLOSED_AS = { ref: "</ref>", nowiki: "</nowiki>", "!--": "-->" };
+
+/** The end of a tag: </ref>, and --> for <!--. */
+export const closingOf = (name) => CLOSED_AS[name] || `</${name}>`;
+
+/**
+ * What typed apostrophes or an opening tag start, as [{name, tag, mark}]. <ref>, <nowiki> and <!-- hold text of their own
+ * instead of changing how it looks, so they have isHolder and no mark.
+ */
+export function openedBy(raw) {
+  if (raw.startsWith("'")) return stylesOfQuotes(raw.length).map((name) => ({ name, tag: "'", mark: marks[name].create() }));
+  const tag = raw.match(/^<(!--|\w+)/)[1].toLowerCase();
+  if (CLOSED_AS[tag]) return [{ name: tag, tag, isHolder: true }];
+  const style = /^<\w+\s*>$/.test(raw) && APOSTROPHES[tag];
+  if (style) return [{ name: style.name, tag, mark: style.create() }];
+  return [{ name: tag, tag, mark: marks.html.create({ tag, open: raw, close: closingOf(tag) }) }];
+}
+
+const isUnclosed = (node) => node.attrs.kind === "unclosed";
+const HOLDER_OF = { comment: "!--", "!--": "!--", nowiki: "nowiki" };
+
+/**
+ * What's open along some text: apostrophes and tags that were typed and not closed yet (see typedApostrophes.js and
+ * typedTags.js). They all end with the line, and a source also ends where the next one is, as there can't be one in another.
+ * @returns {{before: Array[], on: Array[], end: Array}} what's open just before each node, on it, and after them all,
+ *   outermost first
+ */
+export function readOpen(children) {
+  let open = [];
+  const [before, on] = [[], []];
+  children.forEach((node, index) => {
+    before.push(open);
+    const opened = isUnclosed(node) ? openedBy(node.attrs.raw).map((one) => ({ ...one, index })) : [];
+    const holder = open.findIndex(({ isHolder }) => isHolder);
+    if (node.type === nodes.soft_break) open = [];
+    else if (holder !== -1 && [node.attrs.kind, opened[0]?.name].some((name) => name === "ref" || (name && HOLDER_OF[name] === open[holder].name))) {
+      open = open.slice(0, holder);
+    }
+    on.push(open);
+    open = [...open, ...opened];
+  });
+  return { before, on, end: open };
+}
+
+/** Only what's inside the innermost <ref> or other holder counts there: bold around a source isn't in it. */
+export const stylesIn = (open) => open.slice(open.map(({ isHolder }) => Boolean(isHolder)).lastIndexOf(true) + 1);
+
+/** The marks that all of these have. */
+export const sharedMarks = (children) => (children.length ? children[0].marks.filter((mark) => children.every((node) => mark.isInSet(node.marks))) : []);
+
+export const withoutMarks = (children, set) => children.map((node) => node.mark(node.marks.filter((mark) => !mark.isInSet(set))));
+
+/** A source, hidden note or <nowiki> from its opening tag and what's in it, or null when that's nothing. */
+export function closeHolder(raw, outside, children) {
+  const [{ name }] = openedBy(raw);
+  const around = sharedMarks(children).filter((mark) => mark.isInSet(outside));
+  const text = writeInline(withoutMarks(children, around));
+  if (!text.trim()) return null;
+  return nodes.wiki_inline.create({ kind: name === "!--" ? "comment" : name, raw: raw + text + closingOf(name) }, null, outside);
+}
+
+/** Whatever was typed and never closed is written closed, where it's shown to end. */
+function closeAtLineEnd(children) {
+  if (!children.some(isUnclosed)) return children;
+  const { on } = readOpen(children);
+  const closed = [];
+  for (let at = 0; at < children.length; at++) {
+    let node = children[at];
+    const styles = on[at];
+    if (isUnclosed(node)) {
+      if (!openedBy(node.attrs.raw)[0].isHolder) continue;
+      const from = at;
+      while (on[at + 1]?.some(({ index }) => index === from)) at++;
+      node = closeHolder(node.attrs.raw, node.marks, children.slice(from + 1, at + 1));
+      if (!node) continue;
+    }
+    const outer = styles.reduce((set, { mark }) => mark.addToSet(set), []);
+    closed.push(node.mark(node.marks.reduce((set, mark) => mark.addToSet(set), outer)));
+  }
+  return closed;
+}
+
 /** Writes text, bold, italics, links and tags as wikitext. */
 export function writeInline(content, { quotesOutside = false, escapePipes = false, oneLine = false } = {}) {
-  const children = [];
+  let children = [];
   content.forEach((node) => children.push(node));
+  children = closeAtLineEnd(children);
   let out = "";
   let state = PLAIN;
 
@@ -725,9 +813,28 @@ function writeBlock(origins, node, cell) {
 function usualGap(before, after) {
   const names = [before.type.name, after.type.name];
   if (names[0] === "heading") return "\n";
-  if (names[1] === "heading") return names[0] === "wiki_block" ? "\n" : "\n\n"; // (categories and boxes sit right above it)
+  if (names[1] === "heading") return names[0] === "wiki_block" && before.attrs.kind !== "references" ? "\n" : "\n\n"; // (categories and boxes sit right above it)
   if (names[0] === "paragraph" && names[1] === "paragraph") return "\n\n";
   return "\n";
+}
+
+/** What was between a block and the one before it, or null when it's the usual for them because they weren't together before. */
+function knownGap(origins, last, node) {
+  const known = origins.gaps.get(node.attrs.id);
+  return known?.after === last.type && origins.blocks.get(node.attrs.id).node.type === node.type ? known.gap : null;
+}
+
+/** Whether there's an empty line between a block and the one before it, for those that don't need one. */
+export const hasEmptyLineBetween = (origins, last, node) => /\n[ \t]*\n/.test(knownGap(origins, last, node) || "");
+
+/**
+ * How many blank lines the profile has between a block and the one before it, besides the usual space. One empty line in
+ * the wikitext makes none; every two make one.
+ */
+export function blankLinesBetween(origins, last, node) {
+  if ([last, node].some(({ attrs }) => attrs.kind === "category")) return 0;
+  const lines = (knownGap(origins, last, node) || "").split("\n").length - 2;
+  return Math.max(0, Math.floor(lines / 2));
 }
 
 function writeBlocks(origins, parent, container = "", cell = null) {
@@ -737,10 +844,7 @@ function writeBlocks(origins, parent, container = "", cell = null) {
   parent.forEach((node) => {
     const raw = writeBlock(origins, node, cell && { ...cell, first: cell.first && !last });
     if (!raw) return;
-    const known = origins.gaps.get(node.attrs.id);
-    const sameTypes = last && known?.after === last.type && origins.blocks.get(node.attrs.id).node.type === node.type;
-    let gap = ends.start;
-    if (last) gap = sameTypes ? known.gap : usualGap(last, node);
+    const gap = last ? knownGap(origins, last, node) ?? usualGap(last, node) : ends.start;
     out += gap + raw;
     last = node;
   });

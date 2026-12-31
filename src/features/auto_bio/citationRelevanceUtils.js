@@ -117,3 +117,25 @@ export function couldHaveServedIn(birthYear, warYear, { youngest = 15, oldest = 
   const age = war - born;
   return age >= youngest && age <= oldest;
 }
+
+const toWords = (text) =>
+  String(text || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+
+/**
+ * Whether a marriage citation that has neither the spouse's given names as the profile has them nor the year of the
+ * marriage is probably for it all the same: "Anna Elisabeth Vermeuelen ... 9 Sep 1849" for Anna Elizabeth Vermeulen and
+ * 9 Sep 1848. It needs the first of the given names, and a year no more than one out.
+ */
+export function isNearlyThisMarriage(text, year, spouse) {
+  const [firstName] = toWords(spouse?.FirstName);
+  const marriageYear = Number(String(spouse?.marriage_date || "").slice(0, 4));
+  if (!firstName || firstName.length < 3 || !marriageYear || !Number(year)) {
+    return false;
+  }
+  return Math.abs(Number(year) - marriageYear) <= 1 && toWords(text).includes(firstName);
+}

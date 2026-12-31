@@ -5,7 +5,7 @@ import { mainDomain } from "../../core/pageType";
 import { getInlineText } from "./plainText";
 import { splitAttributes } from "../wikitable_wizard/wikiAttributes";
 import { isAutoBioMessage, readMessage } from "./autoBioText";
-import { readWikitext } from "./converter";
+import { closingOf, openedBy, readWikitext } from "./converter";
 import { photoAddresses, readPhoto } from "./photo";
 import { quoteTag, unquote } from "./quotes";
 import { schema } from "./schema";
@@ -66,6 +66,7 @@ const KIND_LABELS = {
   gallery: "Gallery",
   pre: "Text shown as typed",
   raw: "Wikitext",
+  unclosed: "Wikitext that isn't closed yet",
 };
 
 /** What an item is called when it's selected with the keyboard: "Source 2", "Category: Ohio", "Sticker: Died Young". */
@@ -116,6 +117,9 @@ function drawInline(dom, node, decorations) {
   } else if (kind === "external") {
     const [address, ...label] = raw.replace(/^\[|\]$/g, "").split(/\s+/);
     chip(label.join(" ") || "[link]", address);
+  } else if (kind === "unclosed") {
+    dom.replaceChildren(raw);
+    dom.title = raw.startsWith("'") ? "Type these again where the bold or italics should stop" : `Type ${closingOf(openedBy(raw)[0].tag)} where this should stop`;
   } else if (quoteTag(node)) {
     dom.classList.add("wbe-ve-quote-mark");
     dom.replaceChildren(quoteTag(node) === "open" ? "“" : "”");

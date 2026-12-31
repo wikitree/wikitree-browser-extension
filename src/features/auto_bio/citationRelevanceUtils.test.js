@@ -3,6 +3,7 @@ import {
   couldHaveServedIn,
   citationGenderConflicts,
   citationMatchesEventYear,
+  isNearlyThisMarriage,
   yearFromDate,
   yearNearEvent,
   yearsInCitation,
@@ -174,5 +175,22 @@ describe("yearNearEvent", () => {
     expect(yearNearEvent(birth, 1930)).toBeNull();
     expect(yearNearEvent(birth, null)).toBeNull();
     expect(yearNearEvent("no year at all", 1885)).toBeNull();
+  });
+});
+
+describe("isNearlyThisMarriage", () => {
+  const spouse = { FirstName: "Anna Elizabeth", marriage_date: "1848-09-09" };
+  test.each([
+    ["Anna Elisabeth Vermeuelen on 9 Sep 1849", "1849", true],
+    ["Anna Elisabeth Vermeuelen on 9 Sep 1852", "1852", false],
+    ["Johanna Vermeuelen on 9 Sep 1849", "1849", false],
+    ["Anna Elisabeth Vermeuelen", undefined, false],
+  ])("%s (%s): %s", (text, year, result) => {
+    expect(isNearlyThisMarriage(text, year, spouse)).toBe(result);
+  });
+
+  test("needs a marriage date and a name", () => {
+    expect(isNearlyThisMarriage("Anna 1849", "1849", { FirstName: "Anna", marriage_date: "0000-00-00" })).toBe(false);
+    expect(isNearlyThisMarriage("Anna 1849", "1849", { marriage_date: "1848-00-00" })).toBe(false);
   });
 });

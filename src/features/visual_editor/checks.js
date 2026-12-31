@@ -160,6 +160,10 @@ function checkTags(doc, add) {
     const { kind, raw } = node.attrs;
     const place = [pos, pos + node.nodeSize];
     if (kind === "quote") add("warning", "The bold or italics here are never closed on this line.", ...place, { label: "Remove the marks", type: "remove" });
+    if (kind === "unclosed" && /^<(?:ref|!)/i.test(raw)) {
+      const what = raw === "<!--" ? "hidden note" : "source";
+      add("warning", `This ${what} isn't closed yet, so what's after it on the line is part of it.`, ...place, { label: "Remove it", type: "remove" });
+    }
     if (kind === "tag") {
       const [, closing, name] = raw.match(/^<(\/?)([a-z0-9]+)/i) || [];
       const tag = (name || "").toLowerCase();
@@ -177,6 +181,8 @@ function checkTags(doc, add) {
         const at = node.text.indexOf(mark);
         if (at !== -1) add("error", `A ${name} is opened here with ${mark} but never closed.`, pos + at, pos + at + 2);
       }
+      const ref = node.text.match(/<\/?ref\b[^<>]*>?/i);
+      if (ref) add("error", `There's a ${ref[0]} here that isn't part of a source.`, pos + ref.index, pos + ref.index + ref[0].length);
       const web = node.text.match(/\[(?:www\.)[^\s\]]+/i);
       if (web) add("error", "This link needs https:// at the start of its address.", pos + web.index, pos + web.index + web[0].length);
     }
