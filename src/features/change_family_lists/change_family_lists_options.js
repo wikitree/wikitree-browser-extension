@@ -119,7 +119,7 @@ const changeFamilyLists = {
     {
       id: "addNotEdit",
       type: OptionType.CHECKBOX,
-      label: "Make links directly create new profiles (rather than chosing between creating and connecting)",
+      label: "Make links directly create new profiles (rather than choosing between creating and connecting)",
       defaultValue: false,
     },
   ],
