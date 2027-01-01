@@ -36,3 +36,4 @@ xcode/WikiTree Browser Extension Preview/WikiTree Browser Extension Preview.xcod
 
 # WikiTree Tree Apps mobile app build folder (npm run build-webview)
 dist-webview
+/.chat-lab
