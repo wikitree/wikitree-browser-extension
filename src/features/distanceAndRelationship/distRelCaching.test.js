@@ -67,6 +67,9 @@ function fakeIndexedDB() {
   const readStore = (name) => ({
     get: (key) => request(() => stores[name][key]),
     openCursor: () => cursorRequest(Object.values(stores[name])),
+    index: (field) => ({
+      getAll: (value) => request(() => Object.values(stores[name]).filter((record) => record[field] === value)),
+    }),
   });
 
   const db = {
@@ -83,10 +86,12 @@ const FEATURED_CONNECTIONS = `<div class="container"><p>Connection Checkers: Ann
   <a href="/index.php?title=Special:Connection">12 degrees from George Washington</a></p></div>`;
 
 // connected: whether the profile is connected to the main tree. user: the member viewing it.
-async function visitProfile(modified = "2020-01-01", { connected = true, user = USER } = {}) {
+async function visitProfile(modified = "2020-01-01", { connected = true, user = USER, created, family = "" } = {}) {
   document.head.innerHTML = modified ? `<meta itemprop="dateModified" content="${modified}">` : "";
   document.body.innerHTML =
-    `<div id="person"><h1 itemprop="name">Ann Smith</h1></div>` + (connected ? FEATURED_CONNECTIONS : "");
+    `<div id="person"><h1 itemprop="name">Ann Smith</h1></div>` +
+    family + (connected ? FEATURED_CONNECTIONS : "") +
+    (created ? `<section id="Edits">Last modified <time>1 Jan 2020</time>\n&bull; Created ${created}\n</section>` : "");
   jest.resetModules();
   jest.doMock("../../core/options/options_storage", () => ({
     shouldInitializeFeature: async () => true,
@@ -149,7 +154,7 @@ beforeEach(() => {
   const realSetTimeout = window.setTimeout;
   jest.spyOn(window, "setTimeout").mockImplementation((run, ms = 0) => realSetTimeout(run, ms / 20));
   window.indexedDB = fakeIndexedDB();
-  stores = { distance2: {}, relationship2: {} };
+  stores = { distance2: {}, relationship2: {}, cc7Profiles: {} };
   pagePerson = { Name: PROFILE, FirstName: "Ann", FullName: "Ann Smith", Gender: "Female" };
   localStorage.clear();
   setUserConnected(true);
@@ -242,6 +247,159 @@ describe("when no connection is possible", () => {
   test("two unconnected profiles may be on the same branch, so get a badge", async () => {
     setUserConnected(false);
     await visitProfile(undefined, { connected: false });
+    expect(badge().textContent).toBe("?°");
+  });
+
+  test("two unconnected profiles on the same branch can be looked up", async () => {
+    setUserConnected(false);
+    api.getProfile.mockResolvedValue([{ Privacy: 60, Connected: 0 }]);
+    await visitProfile(undefined, { connected: false });
+    await clickBadge();
+    expect(badge().textContent).toBe("12°");
+  });
+});
+
+// WikiTree can take a day to add the featured connections to a new profile.
+describe("a new profile with no featured connections yet", () => {
+  const daysAgo = (days) => {
+    const [, month, day, year] = new Date(Date.now() - days * 24 * HOUR).toDateString().split(" ");
+    return `${Number(day)} ${month} ${year}`;
+  };
+
+  test("gets a badge, with no requests, and can be looked up", async () => {
+    api.getProfile.mockResolvedValue([{ Privacy: 60, Connected: 0 }]);
+    await visitProfile(undefined, { connected: false, created: daysAgo(1) });
+    expect(badge().textContent).toBe("?°");
+    expect(requestCount()).toBe(0);
+    await clickBadge();
+    expect(badge().textContent).toBe("12°");
+  });
+
+  test("gets no badge once it is old enough to have them", async () => {
+    await visitProfile(undefined, { connected: false, created: daysAgo(5) });
+    expect(badge()).toBeNull();
+    expect(requestCount()).toBe(0);
+  });
+
+  test("shows a distance saved by CC7 Views", async () => {
+    stores.distance2[KEY] = { theKey: KEY, id: PROFILE, userId: USER, distance: 6 };
+    stores.relationship2[KEY] = { ...stores.distance2[KEY], relationship: "", commonAncestors: [] };
+    await visitProfile(undefined, { connected: false, created: daysAgo(1) });
+    expect(badge().textContent).toBe("6°");
+    expect(requestCount()).toBe(0);
+  });
+});
+
+describe("worked out from the family on the page", () => {
+  const CHILD = `<p id="Children">Mother of <span itemprop="children"><a href="/wiki/R%C3%B8raas-22">Aud R</a></span></p>`;
+  const save = (id, distance, relationship) => {
+    const record = { theKey: `${id}:${USER}`, id, userId: USER, distance };
+    stores.distance2[record.theKey] = record;
+    if (relationship) stores.relationship2[record.theKey] = { ...record, relationship, commonAncestors: [] };
+  };
+  const visit = (options) => visitProfile(undefined, { connected: false, family: CHILD, ...options });
+  const box = () => document.querySelector(".yourRelationshipText");
+
+  test("the mother of a 4th great-grandfather is a 5th great-grandmother; it is saved, with no requests", async () => {
+    save("Røraas-22", 6, "4th great grandfather");
+    await visit();
+    expect(badge().textContent).toBe("7°");
+    expect(badge().title).toContain("Worked out from Aud R (6°)");
+    expect(box().textContent).toContain("Your 5th great grandmother");
+    expect(stores.distance2[KEY]).toMatchObject({ distance: 7, source: "family" });
+    expect(stores.relationship2[KEY]).toMatchObject({ distance: 7, relationship: "5th great grandmother" });
+    await visit({ connected: true });
+    expect(badge().textContent).toBe("7°");
+    expect(box().textContent).toContain("Your 5th great grandmother");
+    expect(requestCount()).toBe(0);
+  });
+
+  test("without a certain relationship, only the distance is shown and saved, and nothing is looked up", async () => {
+    save("Røraas-22", 6, "2nd cousin");
+    await visit();
+    await visit();
+    await visit({ connected: true });
+    expect(badge().textContent).toBe("7°");
+    expect(box()).toBeNull();
+    expect(stores.relationship2[KEY]).toBeUndefined();
+    expect(requestCount()).toBe(0);
+  });
+
+  test("uses the degrees saved by CC7 Changes, for a family member or the profile itself", async () => {
+    stores.cc7Profiles.a = { Name: "Røraas-22", userId: USER, Degrees: 5 };
+    await visit();
+    expect(badge().textContent).toBe("6°");
+    stores.distance2 = {};
+    stores.cc7Profiles.b = { Name: PROFILE, userId: USER, Degrees: 4 };
+    await visit();
+    expect(badge().textContent).toBe("4°");
+    expect(requestCount()).toBe(0);
+  });
+
+  test("a click looks it up and replaces it", async () => {
+    save("Røraas-22", 6);
+    await visit();
+    www.getConnectionJSON.mockResolvedValue({ pathLength: 6 });
+    await clickBadge();
+    expect(badge().textContent).toBe("5°");
+    expect(stores.distance2[KEY]).toMatchObject({ distance: 5, source: "legacy" });
+  });
+
+  test("on a profile the member has only just created", async () => {
+    localStorage.setItem("recentlyCreatedProfiles", JSON.stringify({ [PROFILE]: Date.now() })); // from older versions
+    save("Røraas-22", 6, "4th great grandfather");
+    await visit();
+    expect(badge().textContent).toBe("7°");
+  });
+
+  test("comes back if a click finds nothing", async () => {
+    save("Røraas-22", 6, "4th great grandfather");
+    await visit();
+    await clickBadge();
+    await wait(1000);
+    expect(www.getConnectionJSON).toHaveBeenCalled();
+    expect(badge().textContent).toBe("7°");
+    expect(badge().title).toContain("WikiTree hasn't found a connection yet. Click to try again.");
+    expect(box().textContent).toContain("Your 5th great grandmother");
+    await visit();
+    expect(badge().textContent).toBe("7°");
+    expect(box().textContent).toContain("Your 5th great grandmother");
+  });
+
+  test("also on a connected profile, where it may be only an upper limit, which is saved apart", async () => {
+    const family = CHILD + `<p id="Parents">Daughter of <span itemprop="parent"><a href="/wiki/Dad-1">Dad</a></span></p>`;
+    save("Røraas-22", 20);
+    await visit({ connected: true, family });
+    expect(badge().textContent).toBe("21°");
+    expect(badge().title).toContain("Ann is 21 degrees from you.");
+    expect(stores.distance2[KEY].distance).toBeUndefined();
+    expect(stores.distance2[KEY]).toMatchObject({ atMost: 21, source: "family" });
+    save("Dad-1", 18);
+    await visit({ connected: true, family });
+    expect(badge().textContent).toBe("19°");
+    expect(stores.distance2[KEY]).toMatchObject({ distance: 19, atMost: undefined });
+    expect(requestCount()).toBe(0);
+  });
+
+  test("a worked-out distance is not looked up when the profile is edited", async () => {
+    save("Røraas-22", 6);
+    await visitProfile("2026-01-01", { family: CHILD });
+    await visitProfile("2026-12-01", { family: CHILD });
+    expect(badge().textContent).toBe("7°");
+    expect(requestCount()).toBe(0);
+  });
+
+  test("a looked-up distance is left alone", async () => {
+    save("Røraas-22", 2);
+    save(PROFILE, 9);
+    await visit();
+    expect(badge().textContent).toBe("9°");
+  });
+
+  test("with nothing known about the family, it is as before", async () => {
+    await visit();
+    expect(badge()).toBeNull();
+    await visit({ created: new Date().toDateString().replace(/^\w+ (\w+) (\d+)/, "$2 $1") });
     expect(badge().textContent).toBe("?°");
   });
 });
