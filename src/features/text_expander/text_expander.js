@@ -2,6 +2,7 @@ import { isMainDomain } from "../../core/pageType";
 import $ from "jquery";
 import { shouldInitializeFeature } from "../../core/options/options_storage.js";
 import "../../core/common.css";
+import { setExpansions } from "./expansions";
 
 const EXPANSIONS_KEY = "wbe_text_expander_custom";
 // Placeholders live in their own key ({ abbr: char }) so that the format of the
@@ -327,7 +328,7 @@ class TextExpander {
 
   setupEventListeners() {
     // Listen for text input in any text field
-    $(document).on("keydown", "input[type='text'], textarea", (e) => {
+    const expandInField = (e) => {
       // Only trigger on space key
       if (e.key !== " ") return;
 
@@ -355,8 +356,23 @@ class TextExpander {
         // Put the cursor at the placeholder, or right after the expansion if there is none
         const newCursorPos = expansionStartPos + cursorOffset;
         input.setSelectionRange(newCursorPos, newCursorPos);
+        return true;
       }
-    });
+    };
+    $(document).on("keydown", "input[type='text'], textarea", (e) => void expandInField(e));
+
+    // The Visual Editor keeps its keys to itself, so its boxes are seen to on the way in. Its text asks for expansions.
+    document.addEventListener(
+      "keydown",
+      (e) => {
+        if (!e.target.closest?.("#wbeVisualEditor") || !e.target.matches("input[type='text'], textarea")) return;
+        if (expandInField(e)) e.target.dispatchEvent(new Event("input", { bubbles: true }));
+      },
+      true
+    );
+    setExpansions((abbr) =>
+      this.expansions.has(abbr) ? applyPlaceholder(this.expansions.get(abbr), this.placeholders.get(abbr)) : null
+    );
   }
 }
 

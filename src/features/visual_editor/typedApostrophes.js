@@ -11,7 +11,7 @@ The second apostrophe already means italics, before anyone knows whether there's
 another (a "run") are counted, and each new one takes back what the last one did.
 */
 import { toggleMark } from "prosemirror-commands";
-import { Plugin, PluginKey, TextSelection } from "prosemirror-state";
+import { EditorState, Plugin, PluginKey, TextSelection } from "prosemirror-state";
 import { Decoration, DecorationSet } from "prosemirror-view";
 import { closingOf, openedBy, readOpen, stylesIn, stylesOfQuotes } from "./converter";
 import { el } from "./nodeViews";
@@ -125,6 +125,32 @@ export function clearOpen(tr) {
   found.forEach((pos) => tr.delete(pos, pos + 1));
   return tr;
 }
+
+/** Runs a command on the document as it is after a transaction, and adds what it does to that transaction. */
+export function runAfter(tr, run) {
+  return run(EditorState.create({ doc: tr.doc, selection: tr.selection }), (next) => {
+    next.steps.forEach((step) => tr.step(step));
+    tr.setSelection(next.selection.getBookmark().resolve(tr.doc));
+  });
+}
+
+/**
+ * Enter, with what it does as the command: bold, italics and the like end with the line, as they have to in wikitext, and
+ * go on in the next one. Not after a heading, and not in a <ref> that isn't closed yet, which ends with the line.
+ */
+export const splitInStyle = (split) => (state, dispatch) => {
+  const { $from } = state.selection;
+  const isText = state.selection instanceof TextSelection && $from.parent.inlineContent && $from.parent.type !== nodes.heading;
+  const open = isText ? openAt(state.doc, $from.pos) : [];
+  if (!dispatch || !isText || open.some(({ isHolder }) => isHolder)) return split(state, dispatch);
+  const { tr } = state;
+  let on = marksAt(state).filter(({ type }) => [marks.em, marks.strong, marks.html].includes(type));
+  open.forEach(({ mark }) => (on = mark.addToSet(on)));
+  for (let one; (one = openAt(tr.doc, tr.selection.from).pop()); ) closeStyle(tr, one, endOf(tr.doc, one));
+  if (!runAfter(tr, split)) return false;
+  dispatch((on.length ? tr.setStoredMarks(on) : tr).scrollIntoView());
+  return true;
+};
 
 /** Shows the text after the apostrophes or tag as it's going to be. */
 function drawOpen(doc) {

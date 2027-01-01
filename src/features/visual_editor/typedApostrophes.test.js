@@ -5,9 +5,9 @@ import { history, undo } from "prosemirror-history";
 import { keymap } from "prosemirror-keymap";
 import { EditorView } from "prosemirror-view";
 import { readWikitext, writeWikitext } from "./converter";
-import { clearFormatting } from "./editorSetup";
+import { clearFormatting, newLine } from "./editorSetup";
 import { schema } from "./schema";
-import { isOpenAt, toggleStyle, typedApostrophes } from "./typedApostrophes";
+import { isOpenAt, splitInStyle, toggleStyle, typedApostrophes } from "./typedApostrophes";
 
 let view;
 let origins;
@@ -23,7 +23,7 @@ function open(text) {
   origins = read.origins;
   const place = document.createElement("div");
   document.body.replaceChildren(place);
-  view = new EditorView(place, { state: EditorState.create({ doc: read.doc, plugins: [typedApostrophes(), history(), keymap(baseKeymap)] }) });
+  view = new EditorView(place, { state: EditorState.create({ doc: read.doc, plugins: [typedApostrophes(), history(), keymap({ Enter: splitInStyle(newLine) }), keymap(baseKeymap)] }) });
   let at = null;
   view.state.doc.descendants((node, pos) => {
     if (node.isText && node.text.includes("|")) at = pos + node.text.indexOf("|");
@@ -185,9 +185,27 @@ describe("typed apostrophes", () => {
     expect(text()).toBe("He a.");
   });
 
-  test("a new line ends it", () => {
-    expect(typed("saw ''Ann\nthen", "He |")).toBe("He saw ''Ann''\n\nthen");
+  test.each([
+    ["italics", "saw ''Ann\nthen'' left", "He |", "He saw ''Ann''\n\n''then'' left"],
+    ["bold", "saw '''Ann\nthen''' left", "He |", "He saw '''Ann'''\n\n'''then''' left"],
+    ["both, closed one at a time", "'''''a\nb'' c\nd''' e", "x|", "x'''''a'''''\n\n'''''b'' c'''\n\n'''d''' e"],
+    ["in the middle of a line", "''\nx", "He |was there.", "He\n\n''xwas there.''"],
+    ["in a list", "''a\nb'' c", "* x|", "* x''a''\n* ''b'' c"],
+    ["out of a list", "''a\n\nb'' c", "* x|", "* x''a''\n''b'' c"],
+    ["after they're closed", "''a''\nb", "x|", "x''a''\n\nb"],
+    ["not after a heading", "''a\nb", "== x| ==", "== x''a'' ==\nb"],
+  ])("a new line closes them and goes on with them: %s", (name, keys, start, result) => {
+    expect(typed(keys, start)).toBe(result);
     expect(note()).toBe("");
+  });
+
+  test("a new line goes on with the I button too, until it's pressed again", () => {
+    open("He |");
+    toggleStyle(schema.marks.em)(view.state, view.dispatch);
+    type("saw\nthen");
+    toggleStyle(schema.marks.em)(view.state, view.dispatch);
+    type(" left");
+    expect(text()).toBe("He ''saw''\n\n''then'' left");
   });
 
   test("another line isn't changed by it", () => {
@@ -212,10 +230,13 @@ describe("typed apostrophes", () => {
     ["He saw |Ann'' there.", "He saw ''Ann'' there."],
     ["A ''ship'' and ''Ann|", "A ''ship'' and ''Ann''"],
   ])("closes older ones that were left open: %s", (start, result) => {
-    expect(typed("''", start)).toBe(result);
+    open(start);
+    const before = text();
+    type("''");
+    expect(text()).toBe(result);
     expect(note()).toBe("");
     type("<<");
-    expect(text()).toBe(start.replace("|", ""));
+    expect(text()).toBe(before);
   });
 
   test("closes older bold, with the third apostrophe", () => {

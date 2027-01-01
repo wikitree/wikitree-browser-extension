@@ -22,12 +22,13 @@ import {
   writeInline,
   writeWikitext,
 } from "./converter";
+import { expanderPlugin } from "./expander";
 import { findPlugin } from "./find";
 import { backspaceInQuote, deleteInQuote, enterInQuote, quotesPlugin, quoteTag } from "./quotes";
 import { schema } from "./schema";
 import { collectSources } from "./sources";
 import { el, nodeViews } from "./nodeViews";
-import { clearOpen, endOpen, isOpenAt, toggleStyle, typedApostrophes } from "./typedApostrophes";
+import { clearOpen, endOpen, isOpenAt, splitInStyle, toggleStyle, typedApostrophes } from "./typedApostrophes";
 import { tagRules } from "./typedTags";
 import { onlyConstruct } from "./wikitextScan";
 
@@ -110,6 +111,9 @@ function enterInList(state, dispatch) {
   }
   return true;
 }
+
+/** What Enter does in the text. */
+export const newLine = chainCommands(enterInList, enterInQuote, baseKeymap.Enter);
 
 function backspaceAtStart(state, dispatch) {
   const { $cursor } = state.selection;
@@ -206,6 +210,9 @@ export function linkAt(state) {
   const inside = spans.filter(({ mark, from, to }) => mark && from <= $from.pos && $from.pos <= to);
   return inside.find(({ to }) => $from.pos < to) || inside[0] || null;
 }
+
+/** Whether wikitext can be part of a line, and isn't a heading, list, table or the like. */
+export const isOneLine = (text) => !text.trim().includes("\n") && !/^\s*(?:[*#:;]|={2,6}[^=]|----|\[\[\s*category\s*:|\{\|)/i.test(text);
 
 /** Puts blocks in after the block with the cursor (or in its place, when it's empty). */
 export function insertBlocks(view, blocks) {
@@ -541,6 +548,7 @@ export function createEditor(place, doc, ui, { label = "Biography", origins = ne
     selection: firstText === null ? Selection.atEnd(start) : TextSelection.create(start, firstText),
     plugins: [
       typedApostrophes(),
+      expanderPlugin(ui),
       inputRules({ rules: typingRules }),
       keymap({
         "Mod-b": toggleStyle(marks.strong),
@@ -553,7 +561,7 @@ export function createEditor(place, doc, ui, { label = "Biography", origins = ne
         "Shift-Mod-z": redo,
         "Mod-y": redo,
         "Shift-Enter": insertLineBreak,
-        Enter: chainCommands(openItem, enterInList, enterInQuote),
+        Enter: chainCommands(openItem, splitInStyle(newLine)),
         Backspace: chainCommands(undoInputRule, backspaceAtStart, backspaceInQuote),
         Delete: deleteInQuote,
         Tab: chainCommands(nextCell, (current, dispatch) => current.selection.$from.parent.type === nodes.list_item && changeIndent(1)(current, dispatch)),

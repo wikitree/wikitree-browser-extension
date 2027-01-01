@@ -456,9 +456,72 @@ function rawBlock(origins, raw, kind = "raw") {
   return origins.add(nodes.wiki_block.create({ id: origins.nextId++, kind, raw }), raw);
 }
 
+/**
+ * The text with '' and ''' closed at the end of each line that leaves them open, which is where WikiTree ends them.
+ * Null if there are none, or if they look like a mistake, which is shown as it is: a closing one without its opening one
+ * ("saw Ann'' there"), or both '' and ''' left open.
+ */
+function closeQuotes(text) {
+  let isChanged = false;
+  let line = "";
+  let open = {}; // em, strong: whether what opened it looks as if it opens something
+  let isOdd = false;
+  let out = "";
+  const tokens = tokenize(text, READINGS[0]);
+  const rawOf = (token) => token?.raw ?? token?.text ?? "";
+  const finish = () => {
+    const names = Object.keys(open);
+    if (names.length && !isOdd) {
+      const isSure = names.every((name) => open[name].isOpening) && (names.length === 1 || open.em === open.strong);
+      if (!isSure) return false;
+      const words = line.trimEnd();
+      // (an apostrophe at the end would be counted with these, and the end of '''bold''' is meant to be)
+      const safe = /(^|[^'])'$/.test(words) ? `${words.slice(0, -1)}&#39;` : words;
+      line = safe + "'".repeat((open.em ? 2 : 0) + (open.strong ? 3 : 0)) + line.slice(words.length);
+      isChanged = true;
+    } else if (names.length) return false;
+    out += line;
+    line = "";
+    open = {};
+    isOdd = false;
+    return true;
+  };
+  for (const [index, token] of tokens.entries()) {
+    if (token.type === "newline") {
+      if (!finish()) return null;
+      out += "\n";
+    } else if (token.type === "quote") {
+      const next = tokens[index + 1];
+      const isAfterWord = /\S$/.test(rawOf(tokens[index - 1])) && tokens[index - 1].type !== "atom";
+      const isBeforeWord = Boolean(next) && next.type !== "newline" && (next.type !== "text" || /^[^\s.,;:!?)\]]/.test(next.text));
+      const hasMore = Boolean(next) && next.type !== "newline";
+      const opener = { isOpening: hasMore && (isBeforeWord || !isAfterWord) };
+      for (const name of stylesOfQuotes(token.length)) {
+        if (open[name]) delete open[name];
+        else open[name] = opener;
+      }
+      line += "'".repeat(token.length);
+    } else {
+      // Apostrophes that a link's words leave open would be counted with the line's
+      if (token.type === "link" && (token.raw.match(/'{2,}/g) || []).length % 2) isOdd = true;
+      line += rawOf(token);
+    }
+  }
+  return finish() && isChanged ? out : null;
+}
+
 /** Reads a line or paragraph as `type`, in the first way that gives the same wikitext when it's written again. */
 function readText(origins, type, attrs, text, raw, cell) {
   const id = origins.nextId++;
+  const closed = closeQuotes(text);
+  if (closed) {
+    // It's shown as WikiTree shows it, goes back as it was if nobody changes it, and is written closed if someone does
+    const expected = raw.slice(0, raw.lastIndexOf(text)) + closed + raw.slice(raw.lastIndexOf(text) + text.length);
+    for (const reading of READINGS.filter(({ tags }) => tags)) {
+      const node = type.create({ ...attrs, id }, Fragment.from(parseInline(closed, reading)));
+      if (writeText(node, reading, cell) === expected) return origins.add(node, raw, { quotesOutside: reading.quotesOutside });
+    }
+  }
   for (const reading of READINGS) {
     const node = type.create({ ...attrs, id }, Fragment.from(parseInline(text, reading)));
     if (writeText(node, reading, cell) === raw) return origins.add(node, raw, { quotesOutside: reading.quotesOutside });

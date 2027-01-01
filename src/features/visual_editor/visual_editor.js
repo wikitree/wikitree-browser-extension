@@ -61,6 +61,7 @@ import {
   insertBlocks,
   insertInline,
   isMarkActive,
+  isOneLine,
   isTagActive,
   issuesKey,
   linkAt,
@@ -844,7 +845,7 @@ function showEditor(original, doc, origins, { hasBioCheck, hasAutoBio, features 
 
   /** Puts wikitext from Clipboard or Genie at the cursor: in the line if it's one line, or else as paragraphs of its own. */
   function insertWikitext(text) {
-    const isInline = !text.trim().includes("\n") && !/^\s*(?:[*#:;]|={2,6}[^=]|----|\[\[\s*category\s*:|\{\|)/i.test(text);
+    const isInline = isOneLine(text);
     const inline = isInline && view.state.selection.$to.parent.inlineContent ? readInlineFragment(text) : null;
     if (!text.trim()) return false;
     try {

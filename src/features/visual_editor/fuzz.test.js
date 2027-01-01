@@ -14,6 +14,19 @@ const random = (below) => {
   return (seed >> 8) % below;
 };
 
+// Bold and italics that a line leaves open are written closed once it's changed (see closeQuotes in converter.js)
+const withoutQuotes = (text) => text.replace(/'|&#39;/g, "");
+
+/** Each letter with the bold and italics it has. */
+function letters(doc) {
+  const found = [];
+  doc.descendants((node) => {
+    const styles = node.marks.map(({ type }) => type.name).filter((name) => name === "em" || name === "strong");
+    if (node.isText) for (const letter of node.text.replace(/\W/g, "")) found.push(letter + styles.sort());
+  });
+  return found.join(" ");
+}
+
 test("random wikitext comes back unchanged", () => {
   const failures = [];
   let typed = 0;
@@ -30,8 +43,12 @@ test("random wikitext comes back unchanged", () => {
     if (!places.length) continue;
     typed++;
     const { tr } = EditorState.create({ doc });
-    const after = writeWikitext(tr.insertText("Q", places[random(places.length)]).doc, origins);
-    if (after.replace("Q", "") !== text) strays++;
+    const changed = tr.insertText("Q", places[random(places.length)]).doc;
+    const after = writeWikitext(changed, origins);
+    const back = after.replace("Q", "");
+    if (back === text) continue;
+    const isClosed = text.includes("''") && withoutQuotes(back) === withoutQuotes(text) && letters(readWikitext(after).doc) === letters(changed);
+    if (!isClosed) strays++;
   }
   expect(failures).toEqual([]);
   // A letter typed in a link without words of its own ([[A-1]]) gives it some, so a few are expected
