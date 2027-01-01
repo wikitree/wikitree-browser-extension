@@ -250,6 +250,7 @@ function splitAndMoveLocationIfPresent(input, inputElement) {
       input = input.split(", child of")[0];
       input = input.split(", son of")[0];
       input = input.split(", daughter of")[0];
+      input = input.split(" (born ")[0]; // US death records
       if (location.length > 0) {
         switch (inputElement.attr("id")) {
           case "mBirthDate": {
@@ -273,11 +274,23 @@ function splitAndMoveLocationIfPresent(input, inputElement) {
   return input;
 }
 
+//* '''Death''': "Michigan, Death Certificates, 1921-1952", citing Digital film/folder number: 005240280;
+// FHL microfilm: 1973028; Image number: 3059; Record number: 6802, {{FamilySearch Record|KFQN-1LF}} (accessed 24 January 2026)
+// {{FamilySearch Image|33S7-L1SX-V11}}, August Joseph Pfefferle death 13 Dec 1950 (born 13 Feb 1870),
+//  son of August Pfefferle, in Monroe, Monroe, Michigan, United States.
+
 function getDateAndLocationFromSourcerFamilySearchCitation(input) {
-  if (input.includes(" on ")) {
-    input = input.split(" on ")[1].split("</ref>")[0];
-    if (input[input.length - 1] == ".") {
-      input = input.substr(0, input.length - 1);
+  /*
+  Heinrich Berthold Pfefferle baptism on 15 Jul 1867, son of Otto Pfefferle & Maria Anna Schneider, in Staufen, Baden, Deutschland.
+   */
+
+  const separators = [" on ", " death "];
+  for (let i = 0; i < separators.length; i++) {
+    if (input.includes(separators[i])) {
+      input = input.split(separators[i])[1].split("</ref>")[0];
+      if (input[input.length - 1] == ".") {
+        input = input.substr(0, input.length - 1);
+      }
     }
   }
   return input;
