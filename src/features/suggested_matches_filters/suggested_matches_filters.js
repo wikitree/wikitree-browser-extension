@@ -244,7 +244,15 @@ function initTextFilter() {
       const $row = $(this);
       // Profile-detail chips (e.g. "unsourced") are searchable while shown, but not the relatives/categories lines.
       const hiddenDetails = $("#potentialMatchesSection").hasClass("smfHideDetails") ? ".smfDetails" : ".smfLine";
-      const nameText = $row.find("td").eq(0).clone().find(`${hiddenDetails}, .smfCollapseNote`).remove().end().text().toLowerCase();
+      const nameText = $row
+        .find("td")
+        .eq(0)
+        .clone()
+        .find(`${hiddenDetails}, .smfCollapseNote`)
+        .remove()
+        .end()
+        .text()
+        .toLowerCase();
       const birthText = $row.find("td").eq(1).text().toLowerCase();
       const deathText = $row.find("td").eq(2).text().toLowerCase();
 
@@ -832,7 +840,9 @@ function groupUnlikelyMatches() {
       $row.removeClass("smfExpanded");
       return;
     }
-    const $note = $("<div class='smfCollapseNote'></div>").append($("<button type='button' class='smfRowToggle'></button>"));
+    const $note = $("<div class='smfCollapseNote'></div>").append(
+      $("<button type='button' class='smfRowToggle'></button>")
+    );
     // Straight after the name and privacy icon, before our labels and details.
     const $cell = $row.find("td").eq(0);
     const $next = $cell.children(".matchSpan, div").first();
@@ -872,7 +882,9 @@ function updateMatchCounts() {
   // A one-line row is shown while its full row is collapsed, unless a filter hides that match.
   $table.find("tr.smfLine").each(function () {
     const row = $(this).data("row");
-    $(this).toggle(row.classList.contains("smfUnlikely") && !row.classList.contains("smfExpanded") && !isFilteredOut(row));
+    $(this).toggle(
+      row.classList.contains("smfUnlikely") && !row.classList.contains("smfExpanded") && !isFilteredOut(row)
+    );
   });
 
   const $bar = $table.find("tr.smfUnlikelyBar").toggle(unlikely.length > 0);
@@ -881,7 +893,10 @@ function updateMatchCounts() {
     // "Less likely" makes no sense when there's nothing more likely, so then it says none look likely.
     let heading = `${unlikely.length} unlikely ${unlikely.length === 1 ? "match" : "matches"}, collapsed`;
     if (unlikely.length === inView.length) {
-      heading = unlikely.length === 1 ? "The suggestion looks unlikely" : `None of the ${unlikely.length} suggestions look likely`;
+      heading =
+        unlikely.length === 1
+          ? "The suggestion looks unlikely"
+          : `None of the ${unlikely.length} suggestions look likely`;
     }
     $bar
       .find(".smfBarText")
@@ -895,7 +910,7 @@ function updateMatchCounts() {
     texts.push(
       unlikely.length === inView.length
         ? `None of the ${inView.length} ${inView.length === 1 ? "suggestion looks" : "look"} likely (collapsed).`
-        : `${inView.length - unlikely.length} likely, ${unlikely.length} unlikely (collapsed, below the others).`
+        : `${inView.length - unlikely.length} possible, ${unlikely.length} unlikely (collapsed, below the others).`
     );
   }
   if (filteredCount) {
@@ -920,7 +935,9 @@ function showCollapsedToast() {
       // Not <strong>, whose colour WikiTree sets.
       $("<span class='smfToastTitle'></span>").text(`${count} unlikely ${count === 1 ? "match" : "matches"} collapsed`),
       $("<span></span>").text(
-        count === suggestedMatches.length ? "Nothing closer was found" : `Below the ${suggestedMatches.length - count} likely`
+        count === suggestedMatches.length
+          ? "Nothing closer was found"
+          : `Below the ${suggestedMatches.length - count} likely`
       )
     )
     .appendTo("body");
@@ -948,7 +965,9 @@ $(document).on("click", "#potentialMatchesSection tr.smfLine", function (e) {
 });
 $(document).on("click", ".smfExpandAll", function (e) {
   e.preventDefault();
-  const rows = suggestedMatches.filter((match) => match.unlikely && !isFilteredOut(match.row)).map((match) => match.row);
+  const rows = suggestedMatches
+    .filter((match) => match.unlikely && !isFilteredOut(match.row))
+    .map((match) => match.row);
   const expand = !rows.every((row) => row.classList.contains("smfExpanded"));
   $(rows).toggleClass("smfExpanded", expand);
   updateMatchCounts();
@@ -1318,7 +1337,9 @@ function relativeHtml(relative) {
   const deathYear = getYear(relative.DeathDate);
   const years = birthYear || deathYear ? ` (${birthYear || "?"}–${deathYear || ""})` : "";
   const link = relative.Name
-    ? `<a href="https://www.wikitree.com/wiki/${encodeURIComponent(relative.Name)}" target="_blank">${escapeHtml(name)}</a>`
+    ? `<a href="https://www.wikitree.com/wiki/${encodeURIComponent(relative.Name)}" target="_blank">${escapeHtml(
+        name
+      )}</a>`
     : escapeHtml(name);
   return link + escapeHtml(years);
 }
@@ -1367,7 +1388,11 @@ function profileDetailsHtml(detail) {
   const categories = (p.Categories || []).map((name) => String(name).replaceAll("_", " "));
   // Category and sticker names contain commas, so show them as pills rather than a comma list.
   const pills = (label, pillsHtml) =>
-    lines.push(`<div class="smfLine"><span class="smfLabel">${label}:</span> <span class="smfPills">${pillsHtml.join("")}</span></div>`);
+    lines.push(
+      `<div class="smfLine"><span class="smfLabel">${label}:</span> <span class="smfPills">${pillsHtml.join(
+        ""
+      )}</span></div>`
+    );
   if (stickers.length) {
     pills(
       stickers.length === 1 ? "Sticker" : "Stickers",
@@ -1379,8 +1404,9 @@ function profileDetailsHtml(detail) {
       categories.length === 1 ? "Category" : "Categories",
       (p.Categories || []).map(
         (name) =>
-          `<a class="smfPill" href="https://www.wikitree.com/wiki/Category:${encodeURIComponent(name)}" target="_blank">` +
-          `${escapeHtml(String(name).replaceAll("_", " "))}</a>`
+          `<a class="smfPill" href="https://www.wikitree.com/wiki/Category:${encodeURIComponent(
+            name
+          )}" target="_blank">` + `${escapeHtml(String(name).replaceAll("_", " "))}</a>`
       )
     );
   }
@@ -1461,7 +1487,6 @@ async function addProfileDetails() {
   // Re-run any text filter so it can match the new details.
   $("#suggestedMatchesTextFilter").trigger("input");
 }
-
 
 function initCheckAgainLogic() {
   const $btn = $("#enterBasicDataButton");

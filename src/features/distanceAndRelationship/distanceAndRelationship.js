@@ -12,6 +12,7 @@ import { getConnectionJSON, getRelationJSON } from "../../core/API/wwwWikiTree";
 import { deriveRelationshipFromLegacyDoc } from "./legacyRelationshipParser";
 import { PersonName } from "../auto_bio/person_name";
 import { isUserSpouseOnPage, isSpouseWord, spouseWord, relationshipBoxText } from "./spouseRelationship";
+import { hasPrivateChildren, hasPrivateFamily, inferFromFamily, readFamily } from "./familyInference";
 
 export const CONNECTION_DB_NAME = "ConnectionFinderWTE";
 export const CONNECTION_DB_VERSION = 2;
@@ -167,17 +168,9 @@ function initDb(dbName, dbVersion, storeName, oldStoreName, onSuccess) {
 }
 
 shouldInitializeFeature("distanceAndRelationship").then(async (result) => {
-  if (isProfileEdit) {
-    storeProfileIfCreated(); // First, check if the profile was just created and store it
-    return;
-  }
+  if (isProfileEdit) return;
   profilePerson = getProfilePersonInfo();
   profileID = profilePerson?.Name;
-  if (checkProfileCreationTime(profileID)) {
-    // Profile was created less than 30 minutes ago, do not initialize feature
-    console.log("Profile was created less than 30 minutes ago, not initializing feature");
-    return;
-  }
 
   const userID = getEffectiveUserId();
 
@@ -283,7 +276,8 @@ function onRelationsSuccess(event, profileID, userID) {
   });
 }
 
-// A profile the member hasn't looked up shows a "?°" badge, and is only looked up when they click it:
+// A profile the member hasn't looked up shows what can be worked out from its family (showDistanceFromFamily),
+// or else a "?°" badge, and is only looked up when they click it:
 // these are among the heaviest queries on the API server, and this feature is on by default.
 // A cached distance is used until the profile is edited or the member clicks to refresh it. Don't
 // refresh it just because it is old.
@@ -295,10 +289,13 @@ function onDistancesSuccess(event, profileID, userID) {
       // Stop the relationship callback from starting a lookup of its own.
       relationshipFlowStarted = true;
     }
-    if (!(distanceRecord?.distance > 0)) {
-      // Nothing to look up until the member asks. This also stops the relationship callback.
+    if (!(distanceRecord?.distance > 0) || distanceRecord.source === FAMILY_SOURCE) {
+      // It hasn't been looked up, but a family member we know of may tell us. If not, there's nothing to look
+      // up until the member asks. This also stops the relationship callback.
       relationshipFlowStarted = true;
-      showPlaceholderBadgeIfConnectable(userID, profileID);
+      showDistanceFromFamily(userID, profileID, distanceRecord).then((shown) => {
+        if (!shown) showPlaceholderBadgeIfConnectable(userID, profileID);
+      });
     } else {
       // A distance to a connected profile means that the member is connected too.
       if (isPageProfileConnected()) noteUserConnected(userID);
@@ -311,6 +308,142 @@ function onDistancesSuccess(event, profileID, userID) {
       }
     }
   });
+}
+
+// The source of records that were worked out from family members rather than looked up. If only an upper limit
+// is known, they have "atMost" instead of "distance", so that the tables that list distances leave it out.
+const FAMILY_SOURCE = "family";
+
+// Saved records for these WikiTree IDs, as a Map by ID.
+function getSavedRecords(initStoreDB, storeName, ids, userID) {
+  return new Promise((resolve) => {
+    initStoreDB((event) => {
+      const db = event.target.result;
+      const objectStore = db.transaction(storeName, "readonly").objectStore(storeName);
+      const records = new Map();
+      let waiting = ids.length;
+      const done = () => {
+        if (--waiting > 0) return;
+        db.close();
+        resolve(records);
+      };
+      ids.forEach((id) => {
+        const request = objectStore.get(distRelDbKeyFor(id, userID));
+        request.onsuccess = () => {
+          if (request.result) records.set(id, request.result);
+          done();
+        };
+        request.onerror = done;
+      });
+    });
+  });
+}
+
+// The degrees that CC7 Changes has saved, as a Map by WikiTree ID. Empty if the member doesn't use it.
+function getCC7Degrees(userID) {
+  return new Promise((resolve) => {
+    const degrees = new Map();
+    const request = window.indexedDB.open("CC7Database");
+    // It doesn't exist. Leave it to CC7 Changes to create.
+    request.onupgradeneeded = (event) => event.target.transaction.abort();
+    request.onerror = (event) => {
+      event.preventDefault?.();
+      resolve(degrees);
+    };
+    request.onsuccess = (event) => {
+      const db = event.target.result;
+      const finish = () => {
+        db.close();
+        resolve(degrees);
+      };
+      try {
+        const getAll = db.transaction("cc7Profiles", "readonly").objectStore("cc7Profiles").index("userId").getAll(userID);
+        getAll.onsuccess = () => {
+          getAll.result.forEach(({ Name, Degrees }) => {
+            if (Name && Degrees > 0) degrees.set(Name.replace(/ /g, "_"), Number(Degrees));
+          });
+          finish();
+        };
+        getAll.onerror = finish;
+      } catch (error) {
+        finish(); // an old version, without this store
+      }
+    };
+  });
+}
+
+// Set once a worked-out distance has been shown, to { savedRecord }.
+let workedOut = null;
+
+// Show the distance, and the relationship if it's certain, using what we have saved about the family
+// members on the page. Makes no requests. Resolves to false if nothing is known about them.
+async function showDistanceFromFamily(userID, profileID, savedRecord, clickTip = "Click to check it.") {
+  const family = readFamily(document, profileID);
+  const ids = family.map(({ id }) => id);
+  let inferred = null;
+  let cc7Degree;
+  if (userID) {
+    const none = new Map();
+    const [distances, relationships, cc7Degrees] = await Promise.all([
+      ids.length ? getSavedRecords(initDistanceDB, CONNECTION_STORE_NAME, ids, userID) : none,
+      ids.length ? getSavedRecords(initRelationshipDB, RELATIONSHIP_STORE_NAME, ids, userID) : none,
+      getCC7Degrees(userID),
+    ]);
+    const known = new Map();
+    ids.forEach((id) => {
+      const relationship = relationships.get(id);
+      const found = [distances.get(id)?.distance, relationship?.distance, cc7Degrees.get(id)].filter((d) => d > 0);
+      const distance = found.length ? Math.min(...found) : undefined;
+      known.set(id, { ...relationship, distance, atMost: distances.get(id)?.atMost });
+    });
+    inferred = inferFromFamily(family, known, userID, profileID, {
+      privateChildren: hasPrivateChildren(document),
+      privateFamily: hasPrivateFamily(document),
+    });
+    cc7Degree = cc7Degrees.get(String(profileID).replace(/ /g, "_"));
+  }
+
+  const certain = [inferred?.isCertain && inferred.distance, cc7Degree, savedRecord?.distance].filter((d) => d > 0);
+  const limits = [inferred?.distance, savedRecord?.atMost].filter((d) => d > 0);
+  if (!certain.length && !limits.length) return false;
+  const distance = Math.min(...certain, ...limits);
+  const isCertain = certain.includes(distance);
+  const { via, viaDistance, steps } = inferred || {};
+  let how = "";
+  if (inferred?.distance === distance) {
+    how = viaDistance === 0 ? "" : `Worked out from ${via.name} (${viaDistance}°).`;
+  } else if (cc7Degree === distance) {
+    how = "From your saved CC7.";
+  }
+  showDistanceBadge(distance, userID, profileID, `\n${how} ${clickTip}`.replace("\n ", "\n"));
+  workedOut = { savedRecord };
+  if (isPageProfileConnected()) noteUserConnected(userID);
+
+  const spouseLabel = userSpouseLabel();
+  const bloodText = steps
+    ? relationshipFromPathAnalysis({ upSteps: steps.up, downSteps: steps.down }, profilePerson.Gender)
+    : "";
+  const commonAncestors = sortCommonAncestorsByCouple(inferred?.commonAncestors || []);
+  if (spouseLabel || bloodText) addRelationshipText(bloodText, commonAncestors);
+
+  // Save it, so that the next new profile along the line can be worked out from this one.
+  const details = {
+    source: FAMILY_SOURCE,
+    distance: isCertain ? distance : undefined,
+    atMost: isCertain ? undefined : distance,
+    profileModified: getProfileModifiedDate(),
+    updatedAt: Date.now(),
+  };
+  mergeIntoRecord(initDistanceDB, CONNECTION_STORE_NAME, userID, profileID, () => details);
+  if (spouseLabel || bloodText) {
+    mergeIntoRecord(initRelationshipDB, RELATIONSHIP_STORE_NAME, userID, profileID, () => ({
+      ...details,
+      relationship: spouseLabel || bloodText,
+      bloodRelationship: spouseLabel ? bloodText : "",
+      commonAncestors,
+    }));
+  }
+  return true;
 }
 
 function normalizeWtIdForLookup(wtId) {
@@ -743,7 +876,7 @@ function analyzeAncestorPath(path) {
   };
 }
 
-function relationshipFromPathAnalysis(pathAnalysis, profileGender) {
+export function relationshipFromPathAnalysis(pathAnalysis, profileGender) {
   const { upSteps, downSteps } = pathAnalysis;
 
   if (upSteps === 0 && downSteps === 0) return "self";
@@ -1067,6 +1200,16 @@ function isPageProfileConnected() {
   return $("section.connections").length > 0 || $("div.container p a:contains('degrees from')").length > 0;
 }
 
+// WikiTree can take a day to add the featured connections to a new profile, even one that is already in the
+// member's CC7. Until then their absence doesn't mean that the profile is unconnected. The creation date
+// ("Created 28 Nov 2009") has no time or time zone, so allow a little longer.
+const NEW_PROFILE_MS = 3 * 24 * 60 * 60 * 1000;
+
+function isNewProfile() {
+  const [, created] = /Created\s+(\d{1,2}\s+[A-Za-z]+\s+\d{4})/.exec($("#Edits").text()) || [];
+  return Date.now() - Date.parse(created) < NEW_PROFILE_MS;
+}
+
 // Whether the member is connected to the main tree, kept in localStorage for each member as
 // { connected, checkedAt }. Seeing a distance to a connected profile, or the featured connections on
 // their own profile, records it for free. Otherwise it costs one getProfile request: once for a
@@ -1115,9 +1258,14 @@ async function isUserConnected(userID) {
 
 // Offer a lookup ("?°") only if a connection is possible. A member connected to the main tree can't
 // be connected to someone who isn't, and the other way round, so there's then no badge at all. Two
-// unconnected profiles may be on the same separate branch, so they get one.
+// unconnected profiles may be on the same separate branch, so they get one. So does a new profile with no
+// featured connections yet, as we can't tell.
 async function showPlaceholderBadgeIfConnectable(userID, profileID) {
   const profileConnected = isPageProfileConnected();
+  if (!profileConnected && isNewProfile()) {
+    showPlaceholderBadge("unknown", userID, profileID);
+    return;
+  }
   const userConnected = await isUserConnected(userID);
   if (userConnected !== undefined && userConnected !== profileConnected) {
     console.log("[WBE dist-rel] no connection possible; no badge", { userConnected, profileConnected });
@@ -1158,10 +1306,17 @@ function showPlaceholderBadge(state, userID, profileID) {
 }
 
 // A lookup the member started by clicking found no distance: say so on the badge. A background
-// refresh, which leaves the cached distance on show, changes nothing.
-function showLookupEnded(failed) {
+// refresh, which leaves the cached distance on show, changes nothing. A distance worked out from the family
+// comes back: WikiTree can take a while to find connections to a new profile.
+async function showLookupEnded(failed) {
   if (!$(".distanceFromYou.distance-loading").length) return;
-  showPlaceholderBadge(failed ? "failed" : "none", getEffectiveUserId(), profilePerson?.Name);
+  const userID = getEffectiveUserId();
+  const profileID = profilePerson?.Name;
+  if (workedOut) {
+    const tip = `${failed ? "WikiTree didn't answer." : "WikiTree hasn't found a connection yet."} Click to try again.`;
+    if (await showDistanceFromFamily(userID, profileID, workedOut.savedRecord, tip)) return;
+  }
+  showPlaceholderBadge(failed ? "failed" : "none", userID, profileID);
 }
 
 function doRelationshipText(userID, profileID, source = "api") {
@@ -1436,54 +1591,6 @@ async function addDistance(data, source = "api", failed = false) {
   }));
 }
 
-function storeProfileIfCreated() {
-  setTimeout(() => {
-    // Step 1: Check if the element exists and contains the text "Successfully Created"
-    const profileElement = $(".larger")
-      .filter(function () {
-        return $(this).text().includes("Successfully Created");
-      })
-      .find("a[href*='wiki']");
-
-    if (profileElement.length) {
-      // Step 2: Extract the WT ID
-      const wtId = profileElement.attr("href").split("/").pop();
-
-      // Step 3: Store the WT ID with the current timestamp in localStorage
-      const now = new Date().getTime();
-      let recentlyCreatedProfiles = JSON.parse(localStorage.getItem("recentlyCreatedProfiles")) || {};
-
-      recentlyCreatedProfiles[wtId] = now;
-      localStorage.setItem("recentlyCreatedProfiles", JSON.stringify(recentlyCreatedProfiles));
-
-      // Step 4: Log the stored profile
-      console.log(`Profile ${wtId} successfully created at ${new Date(now).toLocaleString()}`);
-      console.log("Recently created profiles:", recentlyCreatedProfiles);
-    }
-  }, 2000);
-}
-
-function checkProfileCreationTime(wtId) {
-  let recentlyCreatedProfiles = JSON.parse(localStorage.getItem("recentlyCreatedProfiles")) || {};
-  const now = new Date().getTime();
-  const thirtyMinutes = 30 * 60 * 1000;
-
-  if (recentlyCreatedProfiles[wtId]) {
-    const recentlyCreatedTime = recentlyCreatedProfiles[wtId];
-
-    if (now - recentlyCreatedTime < thirtyMinutes) {
-      // Profile was created less than 30 minutes ago
-      return true;
-    } else {
-      // More than 30 minutes have passed, remove the key
-      delete recentlyCreatedProfiles[wtId];
-      localStorage.setItem("recentlyCreatedProfiles", JSON.stringify(recentlyCreatedProfiles));
-    }
-  }
-
-  return false; // Profile was not created within the last 30 minutes
-}
-
 async function getDistance(source = "api") {
   const id2 = profileID;
   const id1 = getEffectiveUserId();
@@ -1655,7 +1762,10 @@ function initDistanceAndRelationship(userID, profileID, clicked = false, clearEx
           return;
         }
 
-        if (person.Privacy > 29 && person.Connected == 1) {
+        // With no featured connections on the page, we only get here if there may be a connection all the same
+        // (a new profile, the member's own unconnected branch, or a distance from CC7 Views), so Connected
+        // doesn't settle it.
+        if (person.Privacy > 29 && (person.Connected == 1 || !isPageProfileConnected())) {
           getDistance();
           doRelationshipText(userID, profileID);
         } else {

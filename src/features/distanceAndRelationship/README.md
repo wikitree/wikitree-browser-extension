@@ -59,7 +59,8 @@ This feature shows the distance (degrees) and relationship between the logged-in
 - Distance cache: IndexedDB `ConnectionFinderWTE` / `distance2`.
 - Relationship cache: IndexedDB `RelationshipFinderWTE` / `relationship2`.
 - Cache key: `distRelDbKeyFor(profileID, userID)`.
-- A profile with no cached distance is not looked up automatically: it shows a `?°` badge, and is looked up when the
+- A profile with no cached distance is not looked up automatically: it shows what can be worked out from its family, or
+  else a `?°` badge, and is looked up when the
   member clicks it (see UI behavior). These are among the heaviest queries on the API server, and the feature is on
   by default.
 - Cached results do not expire with age, to keep load off the API server. They are fetched again only when:
@@ -81,7 +82,7 @@ This feature shows the distance (degrees) and relationship between the logged-in
 ## UI behavior
 
 - Shows distance badge (e.g. `1°`) near the profile heading.
-- With no cached distance, it shows a placeholder badge instead (`showPlaceholderBadge`, class `distancePlaceholder`):
+- With no cached distance, and none that can be worked out, it shows a placeholder badge instead (`showPlaceholderBadge`, class `distancePlaceholder`):
   the same circle, grey with a dashed border, turning green on hover or keyboard focus.
   - `?°` (`distance-unknown`): not looked up yet. Click, or Enter/Space, to look up the distance and relationship.
   - `…` (`distance-loading`, pulsing): looking up. Replaced by the usual badge when a distance is found.
@@ -91,6 +92,9 @@ This feature shows the distance (degrees) and relationship between the logged-in
 - No badge at all when no connection is possible (`showPlaceholderBadgeIfConnectable`): a member connected to the main
   tree can't be connected to a profile that isn't, and the other way round. Two unconnected profiles may be on the
   same separate branch, so they do get a `?°`.
+  - A profile created in the last 3 days (`isNewProfile`, from "Created …" in the page's `#Edits`) also gets a `?°`.
+    WikiTree can take a day to add the featured connections, so their absence says nothing yet. No request.
+  - When the page has no featured connections but a lookup is made anyway, `Connected` = 0 doesn't stop it.
   - The profile: `isPageProfileConnected` reads the page. Connected profiles list featured connections ("… degrees
     from George Washington"); unconnected ones don't (the same check as Connector Image). No request.
   - The member: kept in `localStorage` as `wbeDistRelUserConnected:<WT ID>` = `{ connected, checkedAt }`. Recorded
@@ -98,6 +102,23 @@ This feature shows the distance (degrees) and relationship between the logged-in
     connections. Otherwise `getProfile(user, "Connected")` is asked: once for a connected member, at most daily for
     an unconnected one (`UNCONNECTED_RECHECK_MS`), so that we notice when they connect. If it can't say, the badge is
     offered.
+- **Worked out from the family** (`familyInference.js`, `showDistanceFromFamily`). Whenever no looked-up distance is
+  saved, and before falling back to `?°`, the family members on the page (parents, siblings, spouses, children, the
+  Ancestors tab, and the Descendants tab if it has loaded) are looked for in the saved distances and relationships, and
+  in the degrees saved by CC7 Changes (`CC7Database`, read only). No requests.
+  - The distance is the shortest found: each member's distance plus the steps to them. It is certain when all the
+    close family are known, or a known member rules out anything shorter, or it follows a bloodline that is the
+    shortest way. Otherwise it is an upper limit: the father of someone at 20° may be at 21°, or at 19° if the way to
+    them goes through him. The badge looks the same either way, so as not to confuse people; the tooltip says who it
+    came from, and a click checks it.
+  - The relationship is given only when it is certain: the father of a 4th great-grandfather is a 5th
+    great-grandfather, but a cousin's father may be an uncle by marriage. He isn't if one of the
+    common ancestors saved for the cousin is in his Ancestors tab (`stepsThroughCommonAncestors`), or is him. The closest
+    relationship found is used. If none is certain, only the distance is shown.
+  - Both are saved with `source: "family"`, so that other profiles can be worked out from this one. An upper limit is
+    saved as `atMost`, not `distance`, so the tables that list distances leave it out. They are worked out again on each
+    visit, getting better as more of the family is known. A lookup replaces them, but one that finds nothing doesn't.
+  - It works as soon as a profile is created, and with the lists rebuilt by Change Family Lists.
 - A refresh click that finds no distance also ends on `–` or `?°`, rather than leaving no badge.
 - Shows relationship box (`Your cousin`, `Your daughter`, etc.) and common ancestor lines when available.
 - Common ancestor lines are grouped by couple (`sortCommonAncestorsByCouple`): ancestors the same number of steps
