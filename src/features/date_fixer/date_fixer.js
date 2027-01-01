@@ -168,8 +168,10 @@ function handleDateInput(dateString, inputElement) {
   }
 
   // Detect if the date string has an ambiguous month abbreviation
+
   const ambiguousMonthMatch = dateString.match(/.*(Ju|J|M|Ma|A)(\s|\.|-)/i);
   if (ambiguousMonthMatch) {
+    alert("datestring" + dateString);
     const possibleMonths = getAmbiguousMonths(ambiguousMonthMatch[0]);
     return displayClarificationModal(dateString, ambiguousMonthMatch[0], inputElement, possibleMonths);
   }
@@ -250,7 +252,10 @@ function splitAndMoveLocationIfPresent(input, inputElement) {
       input = input.split(", child of")[0];
       input = input.split(", son of")[0];
       input = input.split(", daughter of")[0];
-      input = input.split(" (born ")[0]; // US death records
+
+      if (input.includes("death")) {
+        input = input.split(" (born ")[0]; // US death records
+      }
       if (location.length > 0) {
         switch (inputElement.attr("id")) {
           case "mBirthDate": {
@@ -284,7 +289,11 @@ function getDateAndLocationFromSourcerFamilySearchCitation(input) {
   Heinrich Berthold Pfefferle baptism on 15 Jul 1867, son of Otto Pfefferle & Maria Anna Schneider, in Staufen, Baden, Deutschland.
    */
 
-  const separators = [" on ", " death "];
+  /**
+   *
+   * '''Baptism''': "Deutschland, Baden, Erzbistum Freiburg, katholische Kirchenbücher, 1463-1931", citing Digital film/folder number: 008103731_002_M9FS-M2V; Image number: 14; Record number: 592; Certificate number: 7, {{FamilySearch Record|QP3Z-YYVJ}} (accessed 1 January 2027) {{FamilySearch Image|3Q9M-CSJL-3YGJ}}, Johannes Schwerer baptism (born 22 Jun 1818), son of Johannes Schwerer & Agatha Baule, in Neustadt, Neustadt, Baden, Deutschland.
+   */
+  const separators = [" on ", " death ", "born "];
   for (let i = 0; i < separators.length; i++) {
     if (input.includes(separators[i])) {
       input = input.split(separators[i])[1].split("</ref>")[0];
@@ -654,6 +663,7 @@ function fixDates() {
 
       const possibleMonths = getAmbiguousMonths(ambiguousMonthMatch[0]);
       if (possibleMonths && possibleMonths.length > 1) {
+        alert("input" + input);
         displayClarificationModal(input, ambiguousMonthMatch[0], inputElement, possibleMonths);
         return;
       }
