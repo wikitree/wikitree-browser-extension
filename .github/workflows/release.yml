@@ -2,6 +2,11 @@ name: "Build and release"
 
 on:
   workflow_dispatch: # run manually only
+    inputs:
+      publish_chrome:
+        description: "Publish to Chrome (upload to the Chrome Web Store and submit for review)"
+        type: boolean
+        default: false
 
 jobs:
   latest-release:
@@ -35,6 +40,35 @@ jobs:
         with:
           node-version: 24.x
           cache: "npm"
+      # Before the builds, so that a forgotten version number or an access problem shows up at once.
+      # The preview and stable builds differ only in their manifests, so this also makes sure that
+      # the branch has the right one before it can go to the wrong store item.
+      - name: Check Chrome Web Store access and version number
+        if: ${{ inputs.publish_chrome }}
+        env:
+          CHROME_SERVICE_ACCOUNT_JSON: ${{ secrets.CHROME_SERVICE_ACCOUNT_JSON }}
+          CHROME_PUBLISHER_ID: ${{ vars.CHROME_PUBLISHER_ID }}
+        run: |
+          X_NAME="$(node -p "require('./src/manifest/manifest-chrome.json').name")"
+          case "$X_NAME" in
+            *"(Preview)"*) X_MANIFEST_MONIKER=preview ;;
+            *) X_MANIFEST_MONIKER=stable ;;
+          esac
+          case "$X_BUILD_MONIKER" in
+            preview) CHROME_ITEM_ID=ijipjpbjobecdgkkjdfpemcidfdmnkid ;;
+            stable) CHROME_ITEM_ID=ncjafpiokcjepnnlmgdaphkkjehapbln ;;
+            *)
+              echo "::error::'$GITHUB_REF_NAME' can't be published to Chrome. Use development for preview or a release branch (such as 2.22) for stable, or untick 'Publish to Chrome'."
+              exit 1
+              ;;
+          esac
+          if [ "$X_MANIFEST_MONIKER" != "$X_BUILD_MONIKER" ]; then
+            echo "::error::This is a $X_BUILD_MONIKER build, but the manifest's name is '$X_NAME'."
+            exit 1
+          fi
+          echo "CHROME_ITEM_ID=$CHROME_ITEM_ID" >> $GITHUB_ENV
+          export CHROME_ITEM_ID
+          node scripts/publish-chrome.mjs --check
       - name: Install dependencies
         run: npm ci
       - name: Download WikiTree+ templates
@@ -273,3 +307,10 @@ jobs:
           if gh release upload ${{ env.X_GH_RELEASE_TAG }} wbe-*.pkg --clobber; then
             echo uploaded macOS assets
           fi
+      # last, so that if the store refuses it, the Apple uploads and the GitHub release are already done
+      - name: Publish to Chrome
+        if: ${{ inputs.publish_chrome }}
+        env:
+          CHROME_SERVICE_ACCOUNT_JSON: ${{ secrets.CHROME_SERVICE_ACCOUNT_JSON }}
+          CHROME_PUBLISHER_ID: ${{ vars.CHROME_PUBLISHER_ID }}
+        run: node scripts/publish-chrome.mjs wbe-*-chrome.zip

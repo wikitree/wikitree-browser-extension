@@ -82,7 +82,21 @@ If you need to manually build the extension use:
 
 This should create a zip file named `dist-chrome.zip`.
 
-### Updating the Extension in the CWS
+### Publishing to the CWS from GitHub
+
+The "Build and release" workflow in the repository's [Actions tab](https://github.com/wikitree/wikitree-browser-extension/actions) can upload the extension to the Chrome Web Store and submit it for review. Google publishes it once it is approved.
+
+1. Increase the version number in the manifest and push it.
+2. Choose "Build and release", click "Run workflow", and pick the branch: `development` for the preview version, or the release branch (such as `2.22`) for the stable version.
+3. Tick "Publish to Chrome". If you leave it unticked, nothing is sent to the Chrome Web Store.
+
+The rest of the workflow runs as usual, including the upload to Apple. The Chrome upload comes last and uses the same zip file as the GitHub release.
+
+This needs the repository secret `CHROME_SERVICE_ACCOUNT_JSON` (the key of a Google service account that has been added to the publisher) and the repository variable `CHROME_PUBLISHER_ID` (in the developer dashboard, under Publisher > Settings). The Chrome Web Store API must be enabled in the service account's Google Cloud project.
+
+If the store listing or its privacy answers need to change, such as for a new permission, do that in the dashboard.
+
+### Updating the Extension in the CWS by Hand
 
 Go to the developer dashboard located at https://chrome.google.com/webstore/devconsole.
 

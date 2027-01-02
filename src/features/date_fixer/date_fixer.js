@@ -171,7 +171,6 @@ function handleDateInput(dateString, inputElement) {
 
   const ambiguousMonthMatch = dateString.match(/.*(Ju|J|M|Ma|A)(\s|\.|-)/i);
   if (ambiguousMonthMatch) {
-    alert("datestring" + dateString);
     const possibleMonths = getAmbiguousMonths(ambiguousMonthMatch[0]);
     return displayClarificationModal(dateString, ambiguousMonthMatch[0], inputElement, possibleMonths);
   }
@@ -663,7 +662,6 @@ function fixDates() {
 
       const possibleMonths = getAmbiguousMonths(ambiguousMonthMatch[0]);
       if (possibleMonths && possibleMonths.length > 1) {
-        alert("input" + input);
         displayClarificationModal(input, ambiguousMonthMatch[0], inputElement, possibleMonths);
         return;
       }

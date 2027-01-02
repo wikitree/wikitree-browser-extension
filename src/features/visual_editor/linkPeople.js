@@ -111,22 +111,24 @@ const RELATIONS = [
 ].map(([relation, gender, words]) => ({
   relation,
   gender,
-  pattern: new RegExp(`(?<![\\p{L}-])(?:${words})(?![\\p{L}-])(\\s+of(?!\\p{L}))?`, "giu"),
+  pattern: new RegExp(`(^|[^\\p{L}-])(?:${words})(?![\\p{L}-])(\\s+of(?!\\p{L}))?`, "giu"),
 }));
 
 /** Who the words before a link say it's for: {relation, gender}, from the last one in the sentence. Null when they don't. */
 export function readHint(before) {
+  const text = String(before || "").slice(-200);
   // (not the full stop in "Mr. Brown" or "J. Brown")
-  const sentence = String(before || "")
-    .slice(-200)
-    .split(/(?<=\p{Ll}{3,}|\d)[.!?]\s+/u)
-    .pop();
+  const ends = [...text.matchAll(/(?:\p{Ll}{3,}|\d)[.!?]\s+/gu)];
+  const last = ends[ends.length - 1];
+  const sentence = last ? text.slice(last.index + last[0].length) : text;
   let found = null;
   for (const { relation, gender, pattern } of RELATIONS) {
     for (const match of sentence.matchAll(pattern)) {
-      if (found && match.index < found.index) continue;
-      const turned = match[1] && OPPOSITE[relation];
-      found = { index: match.index, relation: turned || relation, gender: turned ? "" : gender };
+      // (after the character in front; there is no lookbehind in Safari before 16.4)
+      const index = match.index + match[1].length;
+      if (found && index < found.index) continue;
+      const turned = match[2] && OPPOSITE[relation];
+      found = { index, relation: turned || relation, gender: turned ? "" : gender };
     }
   }
   return found && { relation: found.relation, gender: found.gender };
@@ -179,7 +181,7 @@ const unique = (list) => [...new Map(list.filter(Boolean).map((item) => [fold(it
 
 /* ---------- The page ---------- */
 
-const yearIn = (text) => Number(String(text || "").match(/(?<!\d)(1\d{3}|20\d\d)(?!\d)/)?.[1]) || 0;
+const yearIn = (text) => Number(String(text || "").match(/(?:^|\D)(1\d{3}|20\d\d)(?!\d)/)?.[1]) || 0;
 
 const SECTIONS = {
   Parents: { relation: "parent", Male: "Father", Female: "Mother", "": "Parent" },
