@@ -62,6 +62,16 @@ describe("checks", () => {
     expect(linkedProfiles(open("[[Smith-1|a]] [[Space:X|b]] x<ref>[[Jones-2|c]]</ref>").doc)).toEqual(["Smith-1", "Jones-2"]);
   });
 
+  test("a profile link with something odd in it is changed to the profile that was meant", () => {
+    const profiles = new Map([
+      ["`Smith-1", { status: "missing" }],
+      ["Smith-1", { status: "found", name: "Smith-1" }],
+    ]);
+    expect(messages(withBiography("[[`Smith-1|John]]"), { profiles })).toEqual(["There's no profile `Smith-1. Did you mean Smith-1?"]);
+    expect(fixFirst(withBiography("[[`Smith-1|John]]"), { profiles })).toBe(withBiography("[[Smith-1|John]]"));
+    expect(fixFirst(withBiography("[[`Smith-1|`Smith-1]]"), { profiles })).toBe(withBiography("[[Smith-1]]"));
+  });
+
   test("WikiTree IDs", () => {
     expect(profileIdOf("van der Berg-12")).toBe("Van der Berg-12");
     expect(profileIdOf("Smith_Jones-1")).toBe("Smith Jones-1");

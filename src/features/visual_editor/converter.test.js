@@ -1,7 +1,9 @@
 import { EditorState } from "prosemirror-state";
 import { addColumnAfter, addRowAfter, CellSelection, deleteColumn, deleteRow, mergeCells } from "prosemirror-tables";
 import { readFragment, readInlineFragment, readWikitext, writeWikitext } from "./converter";
+import { tableFromRows } from "./editorSetup";
 import { schema } from "./schema";
+import { wizardTable } from "./tableTools";
 import { readTemplate, writeTemplate } from "./templateText";
 import { readRef, writeRef } from "./wikitextScan";
 
@@ -259,11 +261,11 @@ After`;
 
   test("a row without all its cells gets one when something is typed there", () => {
     const after = edit(TABLE, (state, dispatch) => dispatch(state.tr.insertText("1885", cellPositions(state.doc)[7] + 2)));
-    expect(after).toBe(TABLE.replace("| Carl\n", "| Carl\n| 1885\n"));
+    expect(after).toBe(TABLE.replace("| Carl\n", "| Carl || 1885\n"));
   });
 
   test("a new row leaves the others alone", () => {
-    expect(edit(TABLE, inCell(2, addRowAfter))).toBe(TABLE.replace("1880\n", "1880\n|-\n| \n| \n"));
+    expect(edit(TABLE, inCell(2, addRowAfter))).toBe(TABLE.replace("1880\n", "1880\n|-\n|  || \n"));
     expect(edit(TABLE, inCell(2, deleteRow))).toBe(TABLE.replace("|-\n| Ann||1880\n", ""));
   });
 
@@ -284,6 +286,43 @@ After`;
     });
     expect(merged).toContain('| colspan="2" | Ann\n\n1880\n');
     expect(merged.replace('| colspan="2" | Ann\n\n1880\n', "| Ann||1880\n")).toBe(TABLE);
+  });
+
+  const LINES = "{|\n|- bgcolor=#D6E8FF\n| '''Name'''\n| '''Age'''\n| '''Job'''\n|-\n| Ann\n| 29\n| \n|}";
+  const JOINED = "{|\n|- bgcolor=#D6E8FF\n| '''Name''' || '''Age''' || '''Job'''\n|-\n| Ann || 29 || \n|}";
+
+  test("a pasted table keeps its layout", () => {
+    for (const text of [LINES, JOINED]) expect(writeWikitext(schema.nodes.doc.create(null, readFragment(text)))).toBe(text);
+  });
+
+  test("a new row is laid out like the rest of the table", () => {
+    expect(edit(LINES, inCell(3, addRowAfter))).toBe(LINES.replace("|}", "|-\n| \n| \n| \n|}"));
+    expect(edit(JOINED, inCell(3, addRowAfter))).toBe(JOINED.replace("|}", "|-\n|  ||  || \n|}"));
+  });
+
+  test("a table changed in the Wikitable Wizard keeps its layout", () => {
+    for (const text of [LINES, JOINED]) {
+      const { doc, origins } = readWikitext(text);
+      const view = { state: EditorState.create({ doc }) };
+      view.dispatch = (tr) => (view.state = view.state.apply(tr));
+      view.state = view.state.apply(view.state.tr.setSelection(CellSelection.create(doc, cellPositions(doc)[0])));
+      // (the Wizard writes every row as one line)
+      expect(wizardTable(view, origins).save(JOINED.replace("29", "30"))).toBe(true);
+      expect(writeWikitext(view.state.doc, origins)).toBe(text.replace("29", "30"));
+    }
+  });
+
+  test("a new table has each row on one line", () => {
+    const table = tableFromRows([["Name", "Age"], ["Ann", ""], ["Bill", "3"]], true);
+    expect(writeWikitext(schema.nodes.doc.create(null, [table]))).toBe(
+      '{| class="wikitable"\n|-\n! Name !! Age\n|-\n| Ann || \n|-\n| Bill || 3\n|}'
+    );
+  });
+
+  test("a row with a list in a cell still has its cells on lines of their own", () => {
+    const text = "{|\n| a || b\n|-\n| c\n|\n* d\n* e\n| f\n|}";
+    const after = writeWikitext(schema.nodes.doc.create(null, readFragment(text)));
+    expect(after).toBe(text);
   });
 
   test("a pipe typed in a cell stays text", () => {

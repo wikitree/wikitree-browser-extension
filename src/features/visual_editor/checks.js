@@ -7,6 +7,7 @@ the biography as a whole. help is a page about it, {label, page}. fix is {label,
 */
 import { isBiographyHeading, isSourcesHeading } from "../../core/biographyHeadings";
 import { apostrophesFor, readWikitext, rawWithApostrophes } from "./converter";
+import { similarIds } from "./linkTarget";
 import { collectSources } from "./sources";
 
 const PROFILE_ID = /^[^\s:|#[\]<>{}/][^:|#[\]<>{}/]*-\d+$/;
@@ -17,6 +18,9 @@ export function profileIdOf(target) {
   const id = target.trim().replace(/_/g, " ");
   return PROFILE_ID.test(id) ? id.charAt(0).toUpperCase() + id.slice(1) : "";
 }
+
+/** The WikiTree IDs that may have been meant by one that has no profile. */
+export const similarProfiles = (wrongId) => [...new Set(similarIds(wrongId).map(profileIdOf))].filter((id) => id && id !== wrongId);
 
 const insideCache = new Map();
 
@@ -101,7 +105,14 @@ function checkLink({ target, external }, profiles, text) {
   const id = profileIdOf(target);
   if (id) {
     const profile = profiles.get(id);
-    if (profile?.status === "missing") return { level: "error", message: `There's no profile ${id}.` };
+    if (profile?.status === "missing") {
+      const right = similarProfiles(id).map((other) => profiles.get(other)?.name).find(Boolean);
+      return {
+        level: "error",
+        message: `There's no profile ${id}.${right ? ` Did you mean ${right}?` : ""}`,
+        fix: right ? { label: `Change it to ${right}`, type: "target", target: right, text: text === target ? right : null } : null,
+      };
+    }
     if (profile?.status === "moved" && profile.name) {
       return {
         level: "warning",

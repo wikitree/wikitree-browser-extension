@@ -10,7 +10,7 @@ import * as JsDiff from "diff";
 import { dataTables, dataTablesLoad } from "../../core/API/wtPlusData";
 import { revealInBiography } from "../../core/enhancedEditor";
 import { getEnabledStateForAllFeatures } from "../../core/options/options_storage";
-import { profilePerson } from "../../core/common";
+import { getUserWtId, profilePerson } from "../../core/common";
 import { isProfileEdit, mainDomain } from "../../core/pageType";
 import { createAutoBio } from "./autoBio";
 import { messageAt } from "./autoBioText";
@@ -32,7 +32,7 @@ import {
   removeSource,
   reuseSource,
 } from "./changes";
-import { findIssues, linkedProfiles, profileIdOf } from "./checks";
+import { findIssues, linkedProfiles, profileIdOf, similarProfiles } from "./checks";
 import { readFragment, readInlineFragment, readWikitext, withApostrophes, writeWikitext } from "./converter";
 import {
   askDialog,
@@ -76,7 +76,7 @@ import {
 import { toggleStyle } from "./typedApostrophes";
 import { readEditBox, writeEditBox } from "./editBox";
 import { createFindBar, findKeys, isFindKey } from "./findBar";
-import { el, findTemplate, itemName, templateSummary } from "./nodeViews";
+import { el, findTemplate, itemName, shorten, templateSummary } from "./nodeViews";
 import { showPreview } from "./preview";
 import { describePerson, knownProfiles, lookUpProfiles } from "./profileLookup";
 import { schema } from "./schema";
@@ -618,7 +618,10 @@ function showEditor(original, doc, origins, { hasBioCheck, hasAutoBio, features 
   }
 
   async function lookUp() {
-    const ids = linkedProfiles(view.state.doc).filter((id) => !knownProfiles.has(id) && !asked.has(id));
+    const linked = linkedProfiles(view.state.doc);
+    // (and the ones that may have been meant by those that don't exist)
+    const similar = linked.filter((id) => knownProfiles.get(id)?.status === "missing").flatMap(similarProfiles);
+    const ids = [...new Set([...linked, ...similar])].filter((id) => !knownProfiles.has(id) && !asked.has(id));
     if (!ids.length) return;
     const batch = ids.slice(0, 100);
     batch.forEach((id) => asked.add(id));
@@ -628,7 +631,7 @@ function showEditor(original, doc, origins, { hasBioCheck, hasAutoBio, features 
       console.error("[Visual editor] profiles not looked up", error);
       return;
     }
-    if (ids.length > batch.length && root.isConnected) await lookUp();
+    if (root.isConnected) await lookUp();
   }
 
   // On a narrow window the panel lies over the text
@@ -774,6 +777,13 @@ function showEditor(original, doc, origins, { hasBioCheck, hasAutoBio, features 
     });
   }
 
+  /** The text before a link, which may say who it's for. At the start of a list item, that's what the list comes under. */
+  function textBefore(doc, pos) {
+    const $pos = doc.resolve(pos);
+    const own = $pos.parent.textBetween(0, $pos.parentOffset, " ", " ");
+    return own.trim() ? own : doc.textBetween(Math.max(0, pos - 300), pos, "\n", " ").trim().split("\n").slice(-6).join(" ");
+  }
+
   function editLink(editor) {
     const { state } = editor;
     const { $from, $to, from, to } = state.selection;
@@ -786,6 +796,9 @@ function showEditor(original, doc, origins, { hasBioCheck, hasAutoBio, features 
     linkDialog(root, {
       link: link?.mark.attrs,
       text: state.doc.textBetween(start, end),
+      before: textBefore(state.doc, start),
+      ownId: isProfileEdit ? profilePerson?.Name : "",
+      userId: getUserWtId() || "",
       onDone(changed) {
         if (!changed) editor.dispatch(editor.state.tr.removeMark(start, end, marks.link));
         else if (start === end) {
@@ -837,7 +850,7 @@ function showEditor(original, doc, origins, { hasBioCheck, hasAutoBio, features 
       root,
       items.map(({ node, pos }) => {
         const { name, params } = readTemplate(node.attrs.raw);
-        return { name, detail: templateSummary(params), value: { node, pos } };
+        return { name, detail: shorten(templateSummary(params), 160), value: { node, pos } };
       }),
       ({ node, pos }) => setTimeout(() => editItem(view, pos, node))
     );

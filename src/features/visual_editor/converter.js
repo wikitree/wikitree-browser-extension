@@ -708,6 +708,14 @@ function readTable(origins, text, lines, first) {
   return { block: node || rawBlock(origins, whole.raw, "table"), start, end: whole.end, next: last + 1 };
 }
 
+const isJoined = (cells) => cells.some(({ raw }) => /^(?:\|\||!!)/.test(raw));
+
+/** Whether most of a table's rows have their cells on one line. Rows of one cell don't say, and lines are the usual. */
+function hasJoinedRows(rows) {
+  const telling = rows.filter(({ raws }) => raws.length > 1);
+  return telling.filter(({ raws }) => isJoined(raws)).length * 2 >= telling.length;
+}
+
 function readTableParts(origins, raw) {
   const lines = splitLines(raw).map(({ start, end }) => raw.slice(start, end + 1));
   const table = { open: lines[0], caption: "", close: "" };
@@ -743,6 +751,7 @@ function readTableParts(origins, raw) {
   }
   table.close = pendingLine + lines[lines.length - 1];
   if (!rows.length || lines.length < 2) return null;
+  table.joined = hasJoinedRows(rows);
 
   const tableId = origins.nextId++;
   const rowNodes = [];
@@ -773,7 +782,8 @@ function readTableParts(origins, raw) {
     if (problems) return null;
   }
   node.forEach((rowNode, offset, index) => {
-    const joined = rows[index].raws.some((cell) => /^(?:\|\||!!)/.test(cell.raw));
+    const { raws } = rows[index];
+    const joined = raws.length > 1 ? isJoined(raws) : table.joined;
     origins.add(rowNode, rowNodes[index].raw, { joined, cells: rowNodes[index].cells.map((cell) => cell.attrs.id) });
   });
   return origins.add(node, raw);
@@ -819,7 +829,7 @@ function writeCellInPlace(origins, node, origin) {
   return lead + text + tail;
 }
 
-function writeRow(origins, node, index) {
+function writeRow(origins, node, index, tableJoined) {
   const origin = origins.blocks.get(node.attrs.id);
   if (origin && origin.node.eq(node) && (index === 0 || origin.node.attrs.line)) return origin.raw;
   let line = node.attrs.line;
@@ -842,7 +852,7 @@ function writeRow(origins, node, index) {
     return { ...written, attributes, isHeader: cell.type === nodes.table_header };
   });
   const joined =
-    origin?.joined && parts.every(({ text, first }) => first && !text.includes("\n") && !JOINED_CELLS.test(text));
+    (origin?.joined ?? tableJoined) && parts.every(({ text, first }) => first && !text.includes("\n") && !JOINED_CELLS.test(text));
   let out = line;
   parts.forEach(({ text, first, attributes, isHeader }, at) => {
     const mark = isHeader ? "!" : "|";
@@ -856,7 +866,7 @@ function writeRow(origins, node, index) {
 function writeTable(origins, node) {
   let out = node.attrs.open + node.attrs.caption;
   node.forEach((row, offset, index) => {
-    if (row.childCount) out += writeRow(origins, row, index);
+    if (row.childCount) out += writeRow(origins, row, index, node.attrs.joined);
     if (!out.endsWith("\n")) out += "\n";
   });
   return out + node.attrs.close;

@@ -38,7 +38,12 @@ export function wizardTable(view, origins) {
     raw,
     save(wikitext) {
       if (view.isDestroyed) return false;
-      const content = readFragment(wikitext.trimStart().startsWith("{|") ? colons + wikitext.trimStart() : wikitext);
+      let content = readFragment(wikitext.trimStart().startsWith("{|") ? colons + wikitext.trimStart() : wikitext);
+      // The Wizard writes every row as one line, but a table with each cell on its own line stays that way
+      if (node?.type === nodes.table && content.firstChild?.type === nodes.table) {
+        const { attrs, content: rows } = content.firstChild;
+        content = content.replaceChild(0, nodes.table.create({ ...attrs, joined: node.attrs.joined }, rows));
+      }
       if (!node) {
         insertBlocks(view, content.content);
         return true;

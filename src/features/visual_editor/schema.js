@@ -141,6 +141,8 @@ export const schema = new Schema({
         open: { default: '{| class="wikitable"\n' },
         caption: { default: "" },
         close: { default: "|}" },
+        // Whether its rows are written as lines (| a || b), rather than with each cell on a line of its own
+        joined: { default: true },
       },
       tableRole: "table",
       isolating: true,

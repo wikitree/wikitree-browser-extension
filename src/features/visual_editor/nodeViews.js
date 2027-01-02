@@ -38,6 +38,8 @@ export const waiting = (text) =>
 
 export const findTemplate = (name) => (dataTables.templates ? dataTableTemplateFindByName(name) : undefined);
 
+export const shorten = (text, length) => (text.length > length ? `${text.slice(0, length - 3)}…` : text);
+
 /** What a template is for: "Sticker", "Project Box" and so on. */
 export function templateKind(name) {
   const type = findTemplate(name)?.type || "";
@@ -49,8 +51,7 @@ export function templateSummary(params) {
   return params
     .filter((param) => param.value)
     .map((param) => (param.positional ? "" : `${param.name}: `) + getInlineText(param.value))
-    .join(" · ")
-    .slice(0, 160);
+    .join(" · ");
 }
 
 const decodeEntity = (raw) => {
@@ -116,7 +117,7 @@ function drawInline(dom, node, decorations) {
   } else if (kind === "template") {
     const { name, params } = readTemplate(raw);
     const summary = templateSummary(params);
-    chip(summary ? `${name}: ${summary.slice(0, 60)}` : name, "Template: click to edit");
+    chip(summary ? `${name}: ${shorten(summary, 60)}` : name, "Template: click to edit");
   } else if (kind === "category") chip(raw.replace(/^\[\[\s*category\s*:\s*|\]\]$/gi, "").split("|")[0], "Category");
   else if (kind === "comment") chip("note", `Hidden note: ${raw.slice(4, -3).trim()}`);
   else if (kind === "image") chip(`Image: ${raw.slice(2, -2).split("|")[0].replace(/^\s*\w+\s*:/, "").trim()}`, "Image: click to edit");
@@ -135,7 +136,7 @@ function drawInline(dom, node, decorations) {
     dom.title = quoteTag(node) === "open" ? "Start of a quotation" : "End of the quotation";
   } else {
     dom.classList.add("wbe-ve-code");
-    dom.replaceChildren(raw.length > 60 ? `${raw.slice(0, 57)}…` : raw);
+    dom.replaceChildren(shorten(raw, 60));
     dom.title = "Wikitext: click to edit";
   }
 }

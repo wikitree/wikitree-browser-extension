@@ -1417,6 +1417,18 @@ body.wbe-ve-open {
   color: var(--ve-muted);
 }
 
+#wbeVisualEditor .wbe-ve-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+#wbeVisualEditor .wbe-ve-more:empty {
+  display: none;
+}
+
 #wbeVisualEditor .wbe-ve-waiting {
   display: inline-flex;
   align-items: center;
